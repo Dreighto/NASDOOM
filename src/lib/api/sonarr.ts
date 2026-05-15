@@ -1,4 +1,4 @@
-const BASE = '/api/sonarr';
+const BASE = '/api/sonarr/api/v3';
 
 export interface Image {
 	coverType: string;

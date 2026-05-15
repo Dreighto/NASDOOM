@@ -132,43 +132,45 @@ export interface QueueItem {
 	errorMessage?: string;
 }
 
-export async function getMovies(): Promise<Movie[]> {
-	const res = await fetch('/api/radarr/movie');
-	return res.json() as Promise<Movie[]>;
-}
+const BASE = '/api/radarr/api/v3';
 
-export async function searchMovies(query: string): Promise<MovieLookup[]> {
-	const res = await fetch(`/api/radarr/movie/lookup?term=${encodeURIComponent(query)}`);
-	return res.json() as Promise<MovieLookup[]>;
-}
-
-export async function addMovie(payload: AddMoviePayload): Promise<Movie> {
-	const res = await fetch('/api/radarr/movie', {
-		method: 'POST',
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+	const res = await fetch(`${BASE}${path}`, {
 		headers: { 'Content-Type': 'application/json' },
-		body: JSON.stringify(payload)
+		...init
 	});
-	return res.json() as Promise<Movie>;
+	if (!res.ok) throw new Error(`Radarr ${init?.method ?? 'GET'} ${path} → ${res.status}`);
+	if (res.status === 204 || res.headers.get('Content-Length') === '0') return undefined as T;
+	return res.json() as Promise<T>;
 }
 
-export async function deleteMovie(id: number): Promise<void> {
-	await fetch(`/api/radarr/movie/${id}`, { method: 'DELETE' });
+export function getMovies(): Promise<Movie[]> {
+	return request<Movie[]>('/movie');
 }
 
-export async function getQueue(): Promise<QueueItem[]> {
-	const res = await fetch('/api/radarr/queue');
-	return res.json() as Promise<QueueItem[]>;
+export function searchMovies(query: string): Promise<MovieLookup[]> {
+	return request<MovieLookup[]>(`/movie/lookup?term=${encodeURIComponent(query)}`);
 }
 
-export async function triggerSearch(movieId: number): Promise<void> {
-	await fetch('/api/radarr/command', {
+export function addMovie(payload: AddMoviePayload): Promise<Movie> {
+	return request<Movie>('/movie', { method: 'POST', body: JSON.stringify(payload) });
+}
+
+export function deleteMovie(id: number): Promise<void> {
+	return request<void>(`/movie/${id}`, { method: 'DELETE' });
+}
+
+export function getQueue(): Promise<QueueItem[]> {
+	return request<QueueItem[]>('/queue');
+}
+
+export function triggerSearch(movieId: number): Promise<void> {
+	return request<void>('/command', {
 		method: 'POST',
-		headers: { 'Content-Type': 'application/json' },
 		body: JSON.stringify({ name: 'MoviesSearch', movieIds: [movieId] })
 	});
 }
 
-export async function getQualityProfiles(): Promise<QualityProfile[]> {
-	const res = await fetch('/api/radarr/qualityprofile');
-	return res.json() as Promise<QualityProfile[]>;
+export function getQualityProfiles(): Promise<QualityProfile[]> {
+	return request<QualityProfile[]>('/qualityprofile');
 }

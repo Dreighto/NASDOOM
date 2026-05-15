@@ -99,25 +99,27 @@ const HEADERS = { Accept: 'application/json' };
 function unwrap<T>(container: Record<string, unknown>): T[] {
 	const mc = container.MediaContainer as Record<string, unknown> | undefined;
 	if (!mc) return [];
-	return ((mc.Metadata ?? mc.Directory ?? []) as T[]);
+	return (mc.Metadata ?? mc.Directory ?? []) as T[];
+}
+
+async function plexFetch(path: string): Promise<Record<string, unknown>> {
+	const res = await fetch(path, { headers: HEADERS });
+	if (!res.ok) throw new Error(`Plex GET ${path} → ${res.status}`);
+	return res.json() as Promise<Record<string, unknown>>;
 }
 
 export async function getLibraries(): Promise<PlexLibrary[]> {
-	const res = await fetch('/api/plex/library/sections', { headers: HEADERS });
-	return unwrap<PlexLibrary>(await res.json());
+	return unwrap<PlexLibrary>(await plexFetch('/api/plex/library/sections'));
 }
 
 export async function getWatchHistory(): Promise<PlexHistoryItem[]> {
-	const res = await fetch('/api/plex/status/sessions/history/all', { headers: HEADERS });
-	return unwrap<PlexHistoryItem>(await res.json());
+	return unwrap<PlexHistoryItem>(await plexFetch('/api/plex/status/sessions/history/all'));
 }
 
 export async function getUnwatched(sectionId: string): Promise<PlexMediaItem[]> {
-	const res = await fetch(`/api/plex/library/sections/${sectionId}/unwatched`, { headers: HEADERS });
-	return unwrap<PlexMediaItem>(await res.json());
+	return unwrap<PlexMediaItem>(await plexFetch(`/api/plex/library/sections/${sectionId}/unwatched`));
 }
 
 export async function getActiveSessions(): Promise<PlexSession[]> {
-	const res = await fetch('/api/plex/status/sessions', { headers: HEADERS });
-	return unwrap<PlexSession>(await res.json());
+	return unwrap<PlexSession>(await plexFetch('/api/plex/status/sessions'));
 }
