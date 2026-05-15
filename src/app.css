@@ -1,0 +1,27 @@
+@import 'tailwindcss';
+
+:root {
+  --base:    #080a0d;
+  --nav:     #0d1018;
+  --surface: #111520;
+  --tile:    #151b28;
+  --muted:   #1c2235;
+  --border:  rgba(255,107,53,0.1);
+  --orange:  #ff6b35;
+  --pink:    #ff2d7a;
+  --blue:    #3d8fff;
+  --amber:   #ffb800;
+  --burg:    #6b1a10;
+  --text:    #dde4f0;
+  --subtle:  #3a4560;
+}
+
+body {
+  background: var(--base);
+  color: var(--text);
+  font-family: 'Rajdhani', sans-serif;
+}
+
+.mono {
+  font-family: 'Space Mono', monospace;
+}
