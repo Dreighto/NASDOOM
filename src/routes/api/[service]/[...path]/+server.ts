@@ -38,6 +38,7 @@ async function proxy(request: Request, service: string, path: string): Promise<R
 
 	const headers = new Headers();
 	headers.set('Content-Type', 'application/json');
+	headers.set('Accept', request.headers.get('Accept') ?? 'application/json');
 
 	if (cfg.type === 'x-api-key') {
 		headers.set('X-Api-Key', cfg.key);

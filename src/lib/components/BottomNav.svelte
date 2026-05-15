@@ -47,7 +47,7 @@
     <button
       class="tab"
       class:active
-      on:click={() => goto(tab.path)}
+      onclick={() => goto(tab.path)}
       aria-label={tab.label}
       aria-current={active ? 'page' : undefined}
     >
