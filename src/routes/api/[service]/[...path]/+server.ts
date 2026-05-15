@@ -5,7 +5,9 @@ import {
 	SABNZBD_URL, SABNZBD_API_KEY,
 	NZBGET_URL, NZBGET_USER, NZBGET_PASS,
 	PLEX_URL, PLEX_TOKEN,
-	TAUTULLI_URL, TAUTULLI_API_KEY
+	TAUTULLI_URL, TAUTULLI_API_KEY,
+	PROWLARR_URL, PROWLARR_API_KEY,
+	JELLYSEERR_URL, JELLYSEERR_API_KEY
 } from '$env/static/private';
 
 type ServiceConfig =
@@ -15,12 +17,14 @@ type ServiceConfig =
 	| { type: 'plex-token'; baseUrl: string; token: string };
 
 const SERVICES: Record<string, ServiceConfig> = {
-	sonarr:   { type: 'x-api-key',    baseUrl: SONARR_URL,   key: SONARR_API_KEY },
-	radarr:   { type: 'x-api-key',    baseUrl: RADARR_URL,   key: RADARR_API_KEY },
-	sabnzbd:  { type: 'query-apikey', baseUrl: SABNZBD_URL,  key: SABNZBD_API_KEY },
-	nzbget:   { type: 'basic',        baseUrl: NZBGET_URL,   user: NZBGET_USER, pass: NZBGET_PASS },
-	plex:     { type: 'plex-token',   baseUrl: PLEX_URL,     token: PLEX_TOKEN },
-	tautulli: { type: 'query-apikey', baseUrl: TAUTULLI_URL, key: TAUTULLI_API_KEY }
+	sonarr:     { type: 'x-api-key',    baseUrl: SONARR_URL,     key: SONARR_API_KEY },
+	radarr:     { type: 'x-api-key',    baseUrl: RADARR_URL,     key: RADARR_API_KEY },
+	sabnzbd:    { type: 'query-apikey', baseUrl: SABNZBD_URL,    key: SABNZBD_API_KEY },
+	nzbget:     { type: 'basic',        baseUrl: NZBGET_URL,     user: NZBGET_USER, pass: NZBGET_PASS },
+	plex:       { type: 'plex-token',   baseUrl: PLEX_URL,       token: PLEX_TOKEN },
+	tautulli:   { type: 'query-apikey', baseUrl: TAUTULLI_URL,   key: TAUTULLI_API_KEY },
+	prowlarr:   { type: 'x-api-key',    baseUrl: PROWLARR_URL,   key: PROWLARR_API_KEY },
+	jellyseerr: { type: 'x-api-key',    baseUrl: JELLYSEERR_URL, key: JELLYSEERR_API_KEY }
 };
 
 async function proxy(request: Request, service: string, path: string): Promise<Response> {
