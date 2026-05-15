@@ -20,12 +20,17 @@
 	let addedIds = $state(new Set<number>());
 	let errorMsg = $state<string | null>(null);
 	let rootFolder = $state('');
+	let abortController: AbortController | null = null;
 
 	$effect(() => {
-		loadForType(type);
+		const controller = new AbortController();
+		abortController?.abort();
+		abortController = controller;
+		void loadForType(type, controller.signal);
+		return () => controller.abort();
 	});
 
-	async function loadForType(t: 'movie' | 'series') {
+	async function loadForType(t: 'movie' | 'series', signal: AbortSignal) {
 		results = [];
 		query = '';
 		errorMsg = null;
@@ -39,8 +44,10 @@
 		}
 		try {
 			const res = await fetch(
-				`/api/${t === 'series' ? 'sonarr' : 'radarr'}/api/v3/rootfolder`
+				`/api/${t === 'series' ? 'sonarr' : 'radarr'}/api/v3/rootfolder`,
+				{ signal }
 			);
+			if (!res.ok) throw new Error('rootfolder fetch failed: ' + res.status);
 			const folders: { path: string }[] = await res.json();
 			rootFolder = folders[0]?.path ?? (t === 'series' ? '/tv' : '/movies');
 		} catch {
