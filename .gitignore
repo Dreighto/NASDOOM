@@ -1,5 +1,9 @@
 node_modules
 
+# LogueOS dispatch — per-spawn files; must not be tracked
+.mcp.json
+mcp.json
+
 # Output
 .output
 .vercel

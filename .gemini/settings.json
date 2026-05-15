@@ -1,0 +1,34 @@
+{
+	"_meta": "Workspace-tier MCP config for NASDOOM. Gemini CLI discovers this when CWD is anywhere inside this repo (including the D:\\dev\\worktrees\\NASDOOM\\w* worktrees that the dispatch_listener spawns into). 'logueos-gateway' is the SOLE audited-writes path — workers go through the LogueOS-Orchestrator MCP gateway for git/linear/docs/notion, gated per the X-LogueOS-Tool-Profile header injected at spawn time. Other servers are READ-ONLY toolkit (svelte, shadcn-svelte, context7, sequential-thinking). None bypass the audit chain.",
+	"mcpServers": {
+		"logueos-gateway": {
+			"httpUrl": "http://127.0.0.1:18766/mcp",
+			"headers": {
+				"X-LogueOS-Tool-Profile": "${env:LOGUEOS_TOOL_PROFILE}",
+				"X-LogueOS-Trace-Id": "${env:LOGUEOS_TRACE_ID}"
+			},
+			"trust": true,
+			"timeout": 600000
+		},
+		"svelte": {
+			"command": "npx.cmd",
+			"args": ["-y", "@sveltejs/mcp"],
+			"env": {},
+			"trust": false
+		},
+		"shadcn-svelte": {
+			"command": "npx.cmd",
+			"args": ["-y", "@jpisnice/shadcn-ui-mcp-server", "--framework", "svelte"],
+			"env": {
+				"GITHUB_PERSONAL_ACCESS_TOKEN": "${env:GITHUB_TOKEN}"
+			},
+			"trust": false
+		},
+		"sequential-thinking": {
+			"command": "npx.cmd",
+			"args": ["-y", "@modelcontextprotocol/server-sequential-thinking"],
+			"env": {},
+			"trust": false
+		}
+	}
+}
