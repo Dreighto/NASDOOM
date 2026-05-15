@@ -197,3 +197,22 @@ export function getQualityProfiles(): Promise<QualityProfile[]> {
 export function restartSonarr(): Promise<void> {
 	return request<void>('/system/restart', { method: 'POST', body: '{}' });
 }
+
+export interface Episode {
+	id: number;
+	seriesId: number;
+	episodeFileId: number;
+	seasonNumber: number;
+	episodeNumber: number;
+	title: string;
+	airDate?: string;
+	airDateUtc?: string;
+	overview?: string;
+	hasFile: boolean;
+	monitored: boolean;
+	absoluteEpisodeNumber?: number;
+}
+
+export function getEpisodes(seriesId: number): Promise<Episode[]> {
+	return request<Episode[]>(`/episode?seriesId=${seriesId}`);
+}
