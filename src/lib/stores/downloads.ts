@@ -18,22 +18,26 @@ export const downloads: Writable<CombinedQueueItem[]> = writable([]);
 let intervalId: ReturnType<typeof setInterval> | null = null;
 
 async function poll(): Promise<void> {
-	const queue = await getQueue();
-	const speedBytesPerSec = parseFloat(queue.kbpersec) * 1024;
+	try {
+		const queue = await getQueue();
+		const speedBytesPerSec = parseFloat(queue.kbpersec) * 1024;
 
-	const items: CombinedQueueItem[] = queue.slots.map((slot) => ({
-		id: slot.nzo_id,
-		name: slot.filename,
-		source: 'sabnzbd',
-		status: slot.status,
-		size: parseFloat(slot.mb) * 1024 * 1024,
-		sizeleft: parseFloat(slot.mbleft) * 1024 * 1024,
-		speed: speedBytesPerSec,
-		eta: slot.timeleft || undefined,
-		progress: parseFloat(slot.percentage) / 100,
-	}));
+		const items: CombinedQueueItem[] = queue.slots.map((slot) => ({
+			id: slot.nzo_id,
+			name: slot.filename,
+			source: 'sabnzbd',
+			status: slot.status,
+			size: parseFloat(slot.mb) * 1024 * 1024,
+			sizeleft: parseFloat(slot.mbleft) * 1024 * 1024,
+			speed: slot.status === 'Downloading' ? speedBytesPerSec : 0,
+			eta: slot.timeleft || undefined,
+			progress: parseFloat(slot.percentage) / 100,
+		}));
 
-	downloads.set(items);
+		downloads.set(items);
+	} catch {
+		downloads.set([]);
+	}
 }
 
 export function startPolling(): void {

@@ -16,7 +16,7 @@
 	}
 
 	const sizeLeft = $derived(formatBytes(item.sizeleft));
-	const speed = $derived(formatBytes(item.speed) + '/s');
+	const speed = $derived(item.speed > 0 ? formatBytes(item.speed) + '/s' : null);
 	const percentage = $derived(item.progress * 100);
 </script>
 
@@ -29,7 +29,7 @@
 		<div class="progress-fill" style="width: {percentage}%;"></div>
 	</div>
 	<div class="bottom-row">
-		<span class="meta">{sizeLeft} • {speed}</span>
+		<span class="meta">{sizeLeft}{speed ? ` • ${speed}` : ''}</span>
 		<StatusBadge status={item.status} size="sm" />
 	</div>
 </div>

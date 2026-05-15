@@ -41,8 +41,8 @@ async function checkAll(): Promise<void> {
 
 export function startHealthPolling(): void {
 	if (pollingInterval !== null) return;
-	checkAll();
-	pollingInterval = setInterval(checkAll, 15_000);
+	void checkAll();
+	pollingInterval = setInterval(() => void checkAll(), 15_000);
 }
 
 export function stopHealthPolling(): void {
