@@ -66,13 +66,13 @@ async function proxy(request: Request, service: string, path: string): Promise<R
 }
 
 export const GET: RequestHandler = ({ request, params }) =>
-	proxy(request, params.service, params.path ?? '');
+	proxy(request, params.service ?? '', params.path ?? '');
 
 export const POST: RequestHandler = ({ request, params }) =>
-	proxy(request, params.service, params.path ?? '');
+	proxy(request, params.service ?? '', params.path ?? '');
 
 export const PUT: RequestHandler = ({ request, params }) =>
-	proxy(request, params.service, params.path ?? '');
+	proxy(request, params.service ?? '', params.path ?? '');
 
 export const DELETE: RequestHandler = ({ request, params }) =>
-	proxy(request, params.service, params.path ?? '');
+	proxy(request, params.service ?? '', params.path ?? '');
