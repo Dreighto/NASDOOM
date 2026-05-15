@@ -7,8 +7,9 @@ import { getHomeStats } from '$lib/api/tautulli';
 
 export type ServiceName = 'sonarr' | 'radarr' | 'sabnzbd' | 'plex' | 'tautulli';
 export type HealthStatus = 'online' | 'offline' | 'unknown';
+export type ServiceHealth = Record<ServiceName, HealthStatus>;
 
-export const serviceHealth: Writable<Record<ServiceName, HealthStatus>> = writable({
+export const serviceHealth: Writable<ServiceHealth> = writable({
 	sonarr: 'unknown',
 	radarr: 'unknown',
 	sabnzbd: 'unknown',
