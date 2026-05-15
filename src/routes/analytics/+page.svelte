@@ -16,6 +16,8 @@
 		getInactiveUsers
 	} from '$lib/api/tautulli';
 	import type { TautulliUser } from '$lib/api/tautulli';
+	import { getLibraries, getUnwatched } from '$lib/api/plex';
+	import type { PlexMediaItem } from '$lib/api/plex';
 
 	let loading = $state(true);
 	let error = $state('');
@@ -26,15 +28,22 @@
 	let chartData = $state<Array<{ date: string; count: number }>>([]);
 	let userStats = $state<TautulliUser[]>([]);
 	let inactiveUsers = $state<TautulliUser[]>([]);
+	let unwatchedItems = $state<PlexMediaItem[]>([]);
 
 	onMount(async () => {
 		try {
-			const [homeStats, history, users, inactive] = await Promise.all([
+			const [homeStats, history, users, inactive, libraries] = await Promise.all([
 				getHomeStats(),
 				getPlayHistory({ limit: 500 }),
 				getUserStats(),
-				getInactiveUsers(30)
+				getInactiveUsers(30),
+				getLibraries()
 			]);
+
+			const unwatchedArrays = await Promise.all(
+				libraries.map((lib) => getUnwatched(lib.key).catch(() => []))
+			);
+			unwatchedItems = unwatchedArrays.flat().slice(0, 50);
 
 			// Extract stat tiles from homeStats
 			const playsStatObj = homeStats.find((s) => s.stat_id === 'plays_by_date');
@@ -131,6 +140,16 @@
 				<p class="empty">No inactive users.</p>
 			{/each}
 		</div>
+
+		<SectionLabel text="Unwatched Content" />
+		{#each unwatchedItems as item (item.ratingKey)}
+			<div class="unwatched-row">
+				<span class="unwatched-title">{item.title}{item.year ? ` (${item.year})` : ''}</span>
+				<span class="unwatched-badge unwatched-badge--{item.type}">{item.type}</span>
+			</div>
+		{:else}
+			<p class="empty">No unwatched content.</p>
+		{/each}
 	{/if}
 </main>
 
@@ -176,5 +195,42 @@
 		font-size: 0.75rem;
 		color: var(--subtle);
 		padding: 8px 0;
+	}
+
+	.unwatched-row {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		padding: 6px 0;
+		border-bottom: 1px solid var(--border, rgba(255, 255, 255, 0.08));
+	}
+
+	.unwatched-title {
+		flex: 1;
+		font-family: 'Space Mono', monospace;
+		font-size: 0.8rem;
+		color: var(--text, #e0e0e0);
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+
+	.unwatched-badge {
+		font-family: 'Space Mono', monospace;
+		font-size: 0.65rem;
+		text-transform: uppercase;
+		padding: 2px 6px;
+		border-radius: 4px;
+		flex-shrink: 0;
+	}
+
+	.unwatched-badge--movie {
+		background: rgba(100, 149, 237, 0.2);
+		color: cornflowerblue;
+	}
+
+	.unwatched-badge--show {
+		background: rgba(144, 238, 144, 0.15);
+		color: lightgreen;
 	}
 </style>
