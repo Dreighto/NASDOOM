@@ -16,7 +16,7 @@
 		{#each services as service}
 			<span
 				class="pip"
-				style="background: {statusColor[$serviceHealth[service]]}"
+				style="background: {statusColor[$serviceHealth[service]] ?? '#666'}"
 				title={service}
 			></span>
 		{/each}

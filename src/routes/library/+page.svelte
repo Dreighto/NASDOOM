@@ -180,8 +180,10 @@
 
 <style>
 	.content {
-		padding: 16px;
-		padding-bottom: 80px;
+		padding-top: 48px;
+		padding-bottom: calc(56px + env(safe-area-inset-bottom));
+		padding-left: 16px;
+		padding-right: 16px;
 		display: flex;
 		flex-direction: column;
 		gap: 12px;

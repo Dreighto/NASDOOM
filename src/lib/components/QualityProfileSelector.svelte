@@ -17,7 +17,7 @@
 
 <SectionLabel text="Quality Profile" />
 <select
-	value={selected}
+	bind:value={selected}
 	onchange={handleChange}
 	style="background: var(--tile); border: 1px solid var(--border); color: var(--text); font-family: Rajdhani, sans-serif; font-weight: 500; padding: 8px 12px; border-radius: 6px; width: 100%; appearance: none;"
 >
