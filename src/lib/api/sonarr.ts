@@ -193,3 +193,7 @@ export function triggerSearch(seriesId: number): Promise<void> {
 export function getQualityProfiles(): Promise<QualityProfile[]> {
 	return request<QualityProfile[]>('/qualityprofile');
 }
+
+export function restartSonarr(): Promise<void> {
+	return request<void>('/system/restart', { method: 'POST', body: '{}' });
+}

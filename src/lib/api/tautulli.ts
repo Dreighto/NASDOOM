@@ -99,9 +99,14 @@ interface TautulliHistoryData {
 	data: TautulliHistoryItem[];
 }
 
+async function tautulliFetch<T>(cmd: string, extra = ''): Promise<TautulliEnvelope<T>> {
+	const res = await fetch(`/api/tautulli/api/v2?cmd=${cmd}&output=json${extra}`);
+	if (!res.ok) throw new Error(`Tautulli ${cmd} → ${res.status}`);
+	return res.json() as Promise<TautulliEnvelope<T>>;
+}
+
 export async function getUserStats(): Promise<TautulliUser[]> {
-	const res = await fetch('/api/tautulli/api/v2?cmd=get_users_table&output=json');
-	const json = (await res.json()) as TautulliEnvelope<TautulliUsersTableData>;
+	const json = await tautulliFetch<TautulliUsersTableData>('get_users_table');
 	return json.response.data.data;
 }
 
@@ -112,13 +117,15 @@ export async function getInactiveUsers(days: number): Promise<TautulliUser[]> {
 
 export async function getPlayHistory(params?: { limit?: number }): Promise<TautulliHistoryItem[]> {
 	const length = params?.limit ?? 25;
-	const res = await fetch(`/api/tautulli/api/v2?cmd=get_history&output=json&length=${length}`);
-	const json = (await res.json()) as TautulliEnvelope<TautulliHistoryData>;
+	const json = await tautulliFetch<TautulliHistoryData>('get_history', `&length=${length}`);
 	return json.response.data.data;
 }
 
 export async function getHomeStats(): Promise<TautulliHomeStats> {
-	const res = await fetch('/api/tautulli/api/v2?cmd=get_home_stats&output=json');
-	const json = (await res.json()) as TautulliEnvelope<TautulliHomeStats>;
+	const json = await tautulliFetch<TautulliHomeStats>('get_home_stats');
 	return json.response.data;
+}
+
+export async function restartTautulli(): Promise<void> {
+	await tautulliFetch<null>('restart');
 }

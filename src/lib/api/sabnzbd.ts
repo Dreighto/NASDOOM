@@ -112,3 +112,7 @@ export async function getConfig(): Promise<SabConfig> {
 	const data = await apiFetch<{ config: SabConfig }>({ mode: 'get_config' });
 	return data.config;
 }
+
+export async function restartSabnzbd(): Promise<void> {
+	await apiFetch<{ status: boolean }>({ mode: 'restart' });
+}

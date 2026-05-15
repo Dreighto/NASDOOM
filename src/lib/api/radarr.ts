@@ -174,3 +174,7 @@ export function triggerSearch(movieId: number): Promise<void> {
 export function getQualityProfiles(): Promise<QualityProfile[]> {
 	return request<QualityProfile[]>('/qualityprofile');
 }
+
+export function restartRadarr(): Promise<void> {
+	return request<void>('/system/restart', { method: 'POST', body: '{}' });
+}
