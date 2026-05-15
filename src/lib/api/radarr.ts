@@ -160,8 +160,16 @@ export function deleteMovie(id: number): Promise<void> {
 	return request<void>(`/movie/${id}`, { method: 'DELETE' });
 }
 
-export function getQueue(): Promise<QueueItem[]> {
-	return request<QueueItem[]>('/queue');
+interface RadarrQueueEnvelope {
+	page: number;
+	pageSize: number;
+	totalRecords: number;
+	records: QueueItem[];
+}
+
+export async function getQueue(): Promise<QueueItem[]> {
+	const envelope = await request<RadarrQueueEnvelope>('/queue');
+	return envelope.records ?? [];
 }
 
 export function triggerSearch(movieId: number): Promise<void> {
