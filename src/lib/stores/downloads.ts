@@ -1,0 +1,49 @@
+import { writable, type Writable } from 'svelte/store';
+import { getQueue } from '$lib/api/sabnzbd';
+
+export type CombinedQueueItem = {
+	id: string;
+	name: string;
+	source: 'sabnzbd';
+	status: string;
+	size: number;
+	sizeleft: number;
+	speed: number;
+	eta?: string;
+	progress: number;
+};
+
+export const downloads: Writable<CombinedQueueItem[]> = writable([]);
+
+let intervalId: ReturnType<typeof setInterval> | null = null;
+
+async function poll(): Promise<void> {
+	const queue = await getQueue();
+	const speedBytesPerSec = parseFloat(queue.kbpersec) * 1024;
+
+	const items: CombinedQueueItem[] = queue.slots.map((slot) => ({
+		id: slot.nzo_id,
+		name: slot.filename,
+		source: 'sabnzbd',
+		status: slot.status,
+		size: parseFloat(slot.mb) * 1024 * 1024,
+		sizeleft: parseFloat(slot.mbleft) * 1024 * 1024,
+		speed: speedBytesPerSec,
+		eta: slot.timeleft || undefined,
+		progress: parseFloat(slot.percentage) / 100,
+	}));
+
+	downloads.set(items);
+}
+
+export function startPolling(): void {
+	if (intervalId !== null) return;
+	void poll();
+	intervalId = setInterval(() => void poll(), 3000);
+}
+
+export function stopPolling(): void {
+	if (intervalId === null) return;
+	clearInterval(intervalId);
+	intervalId = null;
+}
