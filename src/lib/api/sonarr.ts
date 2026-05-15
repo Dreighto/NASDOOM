@@ -179,8 +179,16 @@ export function deleteSeries(id: number): Promise<void> {
 	return request<void>(`/series/${id}`, { method: 'DELETE' });
 }
 
-export function getQueue(): Promise<QueueItem[]> {
-	return request<QueueItem[]>('/queue');
+interface SonarrQueueEnvelope {
+	page: number;
+	pageSize: number;
+	totalRecords: number;
+	records: QueueItem[];
+}
+
+export async function getQueue(): Promise<QueueItem[]> {
+	const envelope = await request<SonarrQueueEnvelope>('/queue');
+	return envelope.records ?? [];
 }
 
 export function triggerSearch(seriesId: number): Promise<void> {
