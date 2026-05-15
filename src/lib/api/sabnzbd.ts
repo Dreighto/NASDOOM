@@ -33,6 +33,8 @@ export interface SabQueue {
 	timeleft: string;
 	eta: string;
 	slots: SabQueueItem[];
+	diskspace1?: number;
+	diskspacetotal1?: number;
 }
 
 export interface SabHistoryItem {
