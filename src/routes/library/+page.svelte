@@ -1,7 +1,5 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import NavBar from '$lib/components/NavBar.svelte';
-	import BottomNav from '$lib/components/BottomNav.svelte';
 	import PageHeader from '$lib/components/PageHeader.svelte';
 	import LibraryFilters from '$lib/components/LibraryFilters.svelte';
 	import MediaCard from '$lib/components/MediaCard.svelte';
@@ -96,16 +94,10 @@
 	}
 </script>
 
-<NavBar />
-
-<main class="content">
+<div class="content">
 	<PageHeader title="Library" />
 
-	<LibraryFilters
-		bind:type={filterType}
-		bind:status={filterStatus}
-		bind:query={filterQuery}
-	/>
+	<LibraryFilters bind:type={filterType} bind:status={filterStatus} bind:query={filterQuery} />
 
 	{#if loading}
 		<div class="spinner-wrap">
@@ -174,14 +166,12 @@
 			<p class="empty">No shows match your filters.</p>
 		{/each}
 	{/if}
-</main>
-
-<BottomNav />
+</div>
 
 <style>
 	.content {
 		padding: 16px;
-		padding-bottom: 80px;
+
 		display: flex;
 		flex-direction: column;
 		gap: 12px;

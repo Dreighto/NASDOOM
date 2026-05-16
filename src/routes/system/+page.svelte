@@ -1,12 +1,10 @@
 <script lang="ts">
 	import { onMount, onDestroy } from 'svelte';
-	import NavBar from '$lib/components/NavBar.svelte';
 	import PageHeader from '$lib/components/PageHeader.svelte';
 	import SectionLabel from '$lib/components/SectionLabel.svelte';
 	import DiskGauge from '$lib/components/DiskGauge.svelte';
 	import ServiceControlCard from '$lib/components/ServiceControlCard.svelte';
-	import BottomNav from '$lib/components/BottomNav.svelte';
-	import { serviceHealth, startHealthPolling, stopHealthPolling } from '$lib/stores/system';
+	import { serviceHealth } from '$lib/stores/system';
 	import { restartService, type RestartableService } from '$lib/api/restart';
 	import type { ServiceName } from '$lib/stores/system';
 
@@ -24,19 +22,9 @@
 		{ service: 'plex', port: 32400, url: '/web', restartable: false },
 		{ service: 'tautulli', port: 8181, url: '/tautulli', restartable: true }
 	];
-
-	onMount(() => {
-		startHealthPolling();
-	});
-
-	onDestroy(() => {
-		stopHealthPolling();
-	});
 </script>
 
-<NavBar />
-
-<main class="content">
+<div class="content">
 	<PageHeader title="System" />
 
 	<SectionLabel text="Disk Space" />
@@ -58,14 +46,10 @@
 			/>
 		{/each}
 	</div>
-</main>
-
-<BottomNav />
+</div>
 
 <style>
 	.content {
-		padding-top: 48px;
-		padding-bottom: calc(56px + env(safe-area-inset-bottom));
 		padding-left: 16px;
 		padding-right: 16px;
 	}

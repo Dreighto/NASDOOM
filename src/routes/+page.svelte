@@ -1,14 +1,12 @@
 <script lang="ts">
-	import { onMount, onDestroy } from 'svelte';
-	import NavBar from '$lib/components/NavBar.svelte';
+	import { onMount } from 'svelte';
 	import PageHeader from '$lib/components/PageHeader.svelte';
 	import StatTile from '$lib/components/StatTile.svelte';
 	import SectionLabel from '$lib/components/SectionLabel.svelte';
 	import ServicePill from '$lib/components/ServicePill.svelte';
 	import DownloadCard from '$lib/components/DownloadCard.svelte';
-	import BottomNav from '$lib/components/BottomNav.svelte';
-	import { downloads, startPolling, stopPolling } from '$lib/stores/downloads.js';
-	import { serviceHealth, startHealthPolling, stopHealthPolling } from '$lib/stores/system.js';
+	import { downloads } from '$lib/stores/downloads.js';
+	import { serviceHealth } from '$lib/stores/system.js';
 	import type { ServiceName } from '$lib/stores/system.js';
 	import { getActiveSessions } from '$lib/api/plex.js';
 	import { getQueue } from '$lib/api/sabnzbd.js';
@@ -19,9 +17,6 @@
 	let freeSpace = $state('--');
 
 	onMount(async () => {
-		startPolling();
-		startHealthPolling();
-
 		try {
 			const sessions = await getActiveSessions();
 			activeStreams = sessions.length;
@@ -37,16 +32,9 @@
 			freeSpace = '--';
 		}
 	});
-
-	onDestroy(() => {
-		stopPolling();
-		stopHealthPolling();
-	});
 </script>
 
-<NavBar />
-
-<main class="content">
+<div class="content">
 	<PageHeader title="Home" />
 
 	<div class="stat-row">
@@ -68,14 +56,10 @@
 			<DownloadCard {item} />
 		{/each}
 	</div>
-</main>
-
-<BottomNav />
+</div>
 
 <style>
 	.content {
-		padding-top: 48px;
-		padding-bottom: calc(56px + env(safe-area-inset-bottom));
 		padding-left: 16px;
 		padding-right: 16px;
 	}
