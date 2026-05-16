@@ -12,17 +12,11 @@
 	const dash = $derived(circumference * 0.75);
 </script>
 
-<svg
-	width={size}
-	height={size}
-	viewBox="0 0 {size} {size}"
-	aria-label="Loading"
-	class="spinner"
->
+<svg width={size} height={size} viewBox="0 0 {size} {size}" aria-label="Loading" class="spinner">
 	<circle
 		cx={size / 2}
 		cy={size / 2}
-		r={r}
+		{r}
 		fill="none"
 		stroke={color}
 		stroke-width={stroke}

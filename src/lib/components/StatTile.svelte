@@ -23,19 +23,19 @@
 	.stat-tile {
 		background: var(--tile);
 		border: 1px solid var(--border);
-		border-radius: 8px;
-		padding: 12px 16px;
+		padding: 8px 12px;
 		flex: 1;
 		min-width: 0;
 		display: flex;
 		flex-direction: column;
-		gap: 4px;
+		gap: 2px;
 	}
 
 	.label {
 		font-family: 'Space Mono', monospace;
-		font-size: 0.75rem;
+		font-size: 0.65rem;
 		text-transform: uppercase;
+		letter-spacing: 0.05em;
 		color: var(--subtle);
 	}
 

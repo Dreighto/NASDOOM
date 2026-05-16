@@ -1,9 +1,4 @@
 import { writable, type Writable } from 'svelte/store';
-import { getSeries } from '$lib/api/sonarr';
-import { getMovies } from '$lib/api/radarr';
-import { getQueue as getSabQueue } from '$lib/api/sabnzbd';
-import { getLibraries } from '$lib/api/plex';
-import { getHomeStats } from '$lib/api/tautulli';
 
 export type ServiceName = 'sonarr' | 'radarr' | 'sabnzbd' | 'plex' | 'tautulli';
 export type HealthStatus = 'online' | 'offline' | 'unknown';
@@ -17,36 +12,60 @@ export const serviceHealth: Writable<ServiceHealth> = writable({
 	tautulli: 'unknown'
 });
 
-let pollingInterval: ReturnType<typeof setInterval> | null = null;
+// Lightweight ping endpoints — tiny responses, no full dataset fetches
+const PING: Record<ServiceName, string> = {
+	sonarr:   '/api/sonarr/api/v3/system/status',
+	radarr:   '/api/radarr/api/v3/system/status',
+	sabnzbd:  '/api/sabnzbd/api?mode=version&output=json',
+	plex:     '/api/plex/identity',
+	tautulli: '/api/tautulli/api/v2?cmd=get_server_info'
+};
+
+async function ping(url: string): Promise<boolean> {
+	try {
+		const res = await fetch(url, { signal: AbortSignal.timeout(5_000) });
+		return res.ok;
+	} catch {
+		return false;
+	}
+}
 
 async function checkAll(): Promise<void> {
-	const checks: [ServiceName, Promise<unknown>][] = [
-		['sonarr', getSeries()],
-		['radarr', getMovies()],
-		['sabnzbd', getSabQueue()],
-		['plex', getLibraries()],
-		['tautulli', getHomeStats()]
-	];
-
-	const results = await Promise.allSettled(checks.map(([, p]) => p));
-
+	const names = Object.keys(PING) as ServiceName[];
+	const results = await Promise.all(names.map((n) => ping(PING[n])));
 	serviceHealth.update((current) => {
 		const next = { ...current };
-		checks.forEach(([name], i) => {
-			next[name] = results[i].status === 'fulfilled' ? 'online' : 'offline';
-		});
+		names.forEach((name, i) => { next[name] = results[i] ? 'online' : 'offline'; });
 		return next;
 	});
 }
 
-export function startHealthPolling(): void {
+let pollingInterval: ReturnType<typeof setInterval> | null = null;
+
+function startInterval(): void {
 	if (pollingInterval !== null) return;
 	void checkAll();
 	pollingInterval = setInterval(() => void checkAll(), 15_000);
 }
 
-export function stopHealthPolling(): void {
+function stopInterval(): void {
 	if (pollingInterval === null) return;
 	clearInterval(pollingInterval);
 	pollingInterval = null;
+}
+
+function onVisibility(): void {
+	if (document.hidden) { stopInterval(); } else { void checkAll(); startInterval(); }
+}
+
+let listening = false;
+
+export function startHealthPolling(): void {
+	startInterval();
+	if (!listening) { document.addEventListener('visibilitychange', onVisibility); listening = true; }
+}
+
+export function stopHealthPolling(): void {
+	stopInterval();
+	if (listening) { document.removeEventListener('visibilitychange', onVisibility); listening = false; }
 }

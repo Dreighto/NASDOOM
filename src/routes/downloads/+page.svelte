@@ -1,13 +1,11 @@
 <script lang="ts">
-	import { onMount, onDestroy } from 'svelte';
-	import NavBar from '$lib/components/NavBar.svelte';
+	import { onMount } from 'svelte';
 	import PageHeader from '$lib/components/PageHeader.svelte';
 	import SectionLabel from '$lib/components/SectionLabel.svelte';
 	import DownloadCard from '$lib/components/DownloadCard.svelte';
 	import HistoryRow from '$lib/components/HistoryRow.svelte';
 	import QueueControls from '$lib/components/QueueControls.svelte';
-	import BottomNav from '$lib/components/BottomNav.svelte';
-	import { downloads, startPolling, stopPolling } from '$lib/stores/downloads.js';
+	import { downloads } from '$lib/stores/downloads.js';
 	import { getHistory, pauseQueue, resumeQueue } from '$lib/api/sabnzbd.js';
 	import type { SabHistoryItem } from '$lib/api/sabnzbd.js';
 
@@ -24,9 +22,7 @@
 	let history = $state<HistoryEntry[]>([]);
 
 	const filteredQueue = $derived(
-		activeSource === 'both'
-			? $downloads
-			: $downloads.filter((item) => item.source === activeSource)
+		activeSource === 'both' ? $downloads : $downloads.filter((item) => item.source === activeSource)
 	);
 
 	function formatCompleted(ts: number): string {
@@ -76,25 +72,14 @@
 	}
 
 	onMount(() => {
-		startPolling();
 		void loadHistory();
-	});
-
-	onDestroy(() => {
-		stopPolling();
 	});
 </script>
 
-<NavBar />
-
-<main class="content">
+<div class="content">
 	<PageHeader title="Downloads" />
 
-	<QueueControls
-		bind:activeSource
-		onpauseAll={handlePauseAll}
-		onresumeAll={handleResumeAll}
-	/>
+	<QueueControls bind:activeSource onpauseAll={handlePauseAll} onresumeAll={handleResumeAll} />
 
 	<SectionLabel text="Active Queue" count={filteredQueue.length} />
 	<div class="queue-list">
@@ -119,18 +104,13 @@
 			<p class="empty">No history</p>
 		{/each}
 	</div>
-</main>
-
-<BottomNav />
+</div>
 
 <style>
 	.content {
-		padding-top: 48px;
-		padding-bottom: calc(56px + env(safe-area-inset-bottom));
 		padding-left: 16px;
 		padding-right: 16px;
 	}
-
 	.queue-list {
 		display: flex;
 		flex-direction: column;

@@ -59,8 +59,7 @@
 		loading = true;
 		errorMsg = null;
 		try {
-			results =
-				type === 'series' ? await sonarr.searchSeries(q) : await radarr.searchMovies(q);
+			results = type === 'series' ? await sonarr.searchSeries(q) : await radarr.searchMovies(q);
 		} catch {
 			errorMsg = 'Search failed. Check service connection.';
 			results = [];
@@ -124,73 +123,62 @@
 	}
 </script>
 
-<div class="page">
-	<NavBar />
-	<div class="content">
-		<PageHeader title="Search & Add" />
+<div class="content">
+	<PageHeader title="Search & Add" />
 
-		<div class="type-toggle">
-			<button class="pill" class:active={type === 'series'} onclick={() => (type = 'series')}>
-				TV Shows
-			</button>
-			<button class="pill" class:active={type === 'movie'} onclick={() => (type = 'movie')}>
-				Movies
-			</button>
-		</div>
-
-		<SearchInput
-			bind:value={query}
-			{loading}
-			onsearch={handleSearch}
-			placeholder={type === 'series' ? 'Search TV shows...' : 'Search movies...'}
-		/>
-
-		{#if profiles.length > 0}
-			<div class="profile-row">
-				<QualityProfileSelector {profiles} bind:selected={selectedProfile} />
-			</div>
-		{/if}
-
-		{#if errorMsg}
-			<p class="error">{errorMsg}</p>
-		{/if}
-
-		{#if results.length > 0}
-			<div class="results">
-				{#each results as item (getItemId(item))}
-					{@const id = getItemId(item)}
-					{@const added = addedIds.has(id)}
-					<div class="result-wrap">
-						<MediaCard
-							title={item.title}
-							year={item.year}
-							overview={item.overview}
-							posterUrl={getPosterUrl(item)}
-							{type}
-							onAdd={added ? undefined : () => handleAdd(item)}
-						/>
-						{#if added}
-							<span class="added-badge">ADDED</span>
-						{/if}
-					</div>
-				{/each}
-			</div>
-		{/if}
+	<div class="type-toggle">
+		<button class="pill" class:active={type === 'series'} onclick={() => (type = 'series')}>
+			TV Shows
+		</button>
+		<button class="pill" class:active={type === 'movie'} onclick={() => (type = 'movie')}>
+			Movies
+		</button>
 	</div>
-	<BottomNav />
+
+	<SearchInput
+		bind:value={query}
+		{loading}
+		onsearch={handleSearch}
+		placeholder={type === 'series' ? 'Search TV shows...' : 'Search movies...'}
+	/>
+
+	{#if profiles.length > 0}
+		<div class="profile-row">
+			<QualityProfileSelector {profiles} bind:selected={selectedProfile} />
+		</div>
+	{/if}
+
+	{#if errorMsg}
+		<p class="error">{errorMsg}</p>
+	{/if}
+
+	{#if results.length > 0}
+		<div class="results">
+			{#each results as item (getItemId(item))}
+				{@const id = getItemId(item)}
+				{@const added = addedIds.has(id)}
+				<div class="result-wrap">
+					<MediaCard
+						title={item.title}
+						year={item.year}
+						overview={item.overview}
+						posterUrl={getPosterUrl(item)}
+						{type}
+						onAdd={added ? undefined : () => handleAdd(item)}
+					/>
+					{#if added}
+						<span class="added-badge">ADDED</span>
+					{/if}
+				</div>
+			{/each}
+		</div>
+	{/if}
 </div>
 
 <style>
-	.page {
-		display: flex;
-		flex-direction: column;
-		min-height: 100dvh;
-		background: var(--base);
-	}
-
 	.content {
 		flex: 1;
-		padding: 64px 16px 72px;
+		padding: 16px;
 		display: flex;
 		flex-direction: column;
 		gap: 16px;

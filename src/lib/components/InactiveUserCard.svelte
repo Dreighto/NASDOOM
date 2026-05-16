@@ -51,7 +51,6 @@
 		justify-content: space-between;
 		background: var(--tile);
 		border-left: 3px solid var(--amber);
-		border-radius: 8px;
 		padding: 12px 16px;
 		gap: 12px;
 	}
@@ -89,7 +88,6 @@
 		font-size: 0.6rem;
 		color: var(--amber);
 		background: color-mix(in srgb, var(--amber) 15%, transparent);
-		border-radius: 4px;
 		padding: 2px 6px;
 		white-space: nowrap;
 		flex-shrink: 0;
@@ -115,7 +113,6 @@
 		color: var(--pink);
 		background: transparent;
 		border: 1px solid var(--pink);
-		border-radius: 6px;
 		padding: 6px 14px;
 		cursor: pointer;
 		transition: background 0.15s ease;
@@ -133,7 +130,6 @@
 		transform: translateX(-50%);
 		background: var(--muted);
 		border: 1px solid var(--border);
-		border-radius: 8px;
 		padding: 8px 16px;
 		font-family: 'Space Mono', monospace;
 		font-size: 0.75rem;

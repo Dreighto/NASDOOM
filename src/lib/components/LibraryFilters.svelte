@@ -37,10 +37,18 @@
 			<button class="pill" class:active={status === 'all'} onclick={() => setStatus('all')}>
 				All
 			</button>
-			<button class="pill" class:active={status === 'monitored'} onclick={() => setStatus('monitored')}>
+			<button
+				class="pill"
+				class:active={status === 'monitored'}
+				onclick={() => setStatus('monitored')}
+			>
 				Monitored
 			</button>
-			<button class="pill" class:active={status === 'unmonitored'} onclick={() => setStatus('unmonitored')}>
+			<button
+				class="pill"
+				class:active={status === 'unmonitored'}
+				onclick={() => setStatus('unmonitored')}
+			>
 				Unmonitored
 			</button>
 		</div>
@@ -80,10 +88,11 @@
 		font-weight: 600;
 		font-size: 0.9rem;
 		padding: 6px 14px;
-		border-radius: 9999px;
 		border: none;
 		cursor: pointer;
-		transition: background 0.15s, color 0.15s;
+		transition:
+			background 0.15s,
+			color 0.15s;
 	}
 
 	.pill:hover:not(.active) {
@@ -103,7 +112,6 @@
 		font-family: Rajdhani, sans-serif;
 		font-size: 1rem;
 		padding: 6px 14px;
-		border-radius: 9999px;
 		outline: none;
 		min-width: 180px;
 	}

@@ -40,14 +40,30 @@ async function poll(): Promise<void> {
 	}
 }
 
-export function startPolling(): void {
+function startInterval(): void {
 	if (intervalId !== null) return;
 	void poll();
-	intervalId = setInterval(() => void poll(), 3000);
+	intervalId = setInterval(() => void poll(), 3_000);
 }
 
-export function stopPolling(): void {
+function stopInterval(): void {
 	if (intervalId === null) return;
 	clearInterval(intervalId);
 	intervalId = null;
+}
+
+function onVisibility(): void {
+	if (document.hidden) { stopInterval(); } else { void poll(); startInterval(); }
+}
+
+let listening = false;
+
+export function startPolling(): void {
+	startInterval();
+	if (!listening) { document.addEventListener('visibilitychange', onVisibility); listening = true; }
+}
+
+export function stopPolling(): void {
+	stopInterval();
+	if (listening) { document.removeEventListener('visibilitychange', onVisibility); listening = false; }
 }

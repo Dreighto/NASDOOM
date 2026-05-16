@@ -14,10 +14,7 @@
 	<span class="wordmark">NASDOOM</span>
 	<div class="pips">
 		{#each services as service}
-			<span
-				class="pip"
-				style="background: {statusColor[$serviceHealth[service]] ?? '#666'}"
-				title={service}
+			<span class="pip" style="background: {statusColor[$serviceHealth[service]]}" title={service}
 			></span>
 		{/each}
 	</div>
@@ -30,13 +27,15 @@
 		left: 0;
 		right: 0;
 		z-index: 50;
-		height: 48px;
+		height: calc(48px + env(safe-area-inset-top));
+		padding-top: env(safe-area-inset-top);
 		background: var(--nav);
 		border-bottom: 1px solid var(--border);
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
-		padding: 0 16px;
+		padding-left: 16px;
+		padding-right: 16px;
 	}
 
 	.wordmark {

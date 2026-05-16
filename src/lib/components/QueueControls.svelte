@@ -60,7 +60,6 @@
 		height: 40px;
 		background: var(--tile);
 		border: 1px solid var(--border);
-		border-radius: 8px;
 		display: flex;
 		align-items: center;
 		justify-content: center;
@@ -82,7 +81,6 @@
 		font-size: 0.65rem;
 		text-transform: uppercase;
 		padding: 6px 12px;
-		border-radius: 9999px;
 		background: var(--tile);
 		border: 1px solid var(--border);
 		color: var(--subtle);

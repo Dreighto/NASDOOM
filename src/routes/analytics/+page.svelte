@@ -1,7 +1,5 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import NavBar from '$lib/components/NavBar.svelte';
-	import BottomNav from '$lib/components/BottomNav.svelte';
 	import PageHeader from '$lib/components/PageHeader.svelte';
 	import StatTile from '$lib/components/StatTile.svelte';
 	import WatchChart from '$lib/components/WatchChart.svelte';
@@ -9,12 +7,7 @@
 	import UserStatRow from '$lib/components/UserStatRow.svelte';
 	import InactiveUserCard from '$lib/components/InactiveUserCard.svelte';
 	import LoadingSpinner from '$lib/components/LoadingSpinner.svelte';
-	import {
-		getHomeStats,
-		getPlayHistory,
-		getUserStats,
-		getInactiveUsers
-	} from '$lib/api/tautulli';
+	import { getHomeStats, getPlayHistory, getUserStats, getInactiveUsers } from '$lib/api/tautulli';
 	import type { TautulliUser } from '$lib/api/tautulli';
 	import { getLibraries, getUnwatched } from '$lib/api/plex';
 	import type { PlexMediaItem } from '$lib/api/plex';
@@ -95,9 +88,7 @@
 	});
 </script>
 
-<NavBar />
-
-<main class="content">
+<div class="content">
 	<PageHeader title="Analytics" />
 
 	{#if loading}
@@ -152,14 +143,10 @@
 			<p class="empty">No unwatched content.</p>
 		{/each}
 	{/if}
-</main>
-
-<BottomNav />
+</div>
 
 <style>
 	.content {
-		padding-top: 48px;
-		padding-bottom: calc(56px + env(safe-area-inset-bottom));
 		padding-left: 16px;
 		padding-right: 16px;
 	}
