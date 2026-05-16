@@ -31,7 +31,6 @@
 		font-family: 'Space Mono', monospace;
 		text-transform: uppercase;
 		letter-spacing: 0.05em;
-		border-radius: 9999px;
 		display: inline-block;
 		white-space: nowrap;
 	}

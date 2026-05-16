@@ -58,16 +58,16 @@
 
 	.track {
 		width: 100%;
-		height: 6px;
+		height: 4px;
 		background: var(--muted);
-		border-radius: 9999px;
 		overflow: hidden;
 	}
 
 	.fill {
 		height: 100%;
-		border-radius: 9999px;
-		transition: width 0.3s ease, background 0.3s ease;
+		transition:
+			width 0.3s ease,
+			background 0.3s ease;
 	}
 
 	.caption {

@@ -26,14 +26,12 @@
 		align-items: center;
 		gap: 6px;
 		background: var(--tile);
-		border-radius: 9999px;
 		padding: 6px 12px;
 	}
 
 	.dot {
 		width: 8px;
 		height: 8px;
-		border-radius: 50%;
 		flex-shrink: 0;
 	}
 

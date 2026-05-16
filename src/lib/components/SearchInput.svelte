@@ -25,12 +25,7 @@
 </script>
 
 <div class="search-input">
-	<input
-		type="text"
-		bind:value
-		{placeholder}
-		onkeydown={handleKeydown}
-	/>
+	<input type="text" bind:value {placeholder} onkeydown={handleKeydown} />
 	<button onclick={handleClick}>
 		{#if loading}
 			<div class="spinner"></div>
@@ -55,7 +50,6 @@
 		font-family: Rajdhani, sans-serif;
 		font-size: 1rem;
 		padding: 10px 14px;
-		border-radius: 8px 0 0 8px;
 		outline: none;
 	}
 
@@ -66,7 +60,6 @@
 		font-weight: 700;
 		font-size: 1rem;
 		padding: 10px 18px;
-		border-radius: 0 8px 8px 0;
 		border: none;
 		cursor: pointer;
 		display: flex;
@@ -79,7 +72,6 @@
 		height: 16px;
 		border: 2px solid rgba(0, 0, 0, 0.3);
 		border-top-color: #000;
-		border-radius: 50%;
 		animation: spin 0.6s linear infinite;
 	}
 

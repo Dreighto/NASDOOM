@@ -46,69 +46,68 @@
 		flex-direction: row;
 		background: var(--tile);
 		border: 1px solid var(--border);
-		border-radius: 8px;
-		padding: 12px;
+		padding: 10px;
 	}
 
 	.poster img {
-		width: 80px;
-		height: 120px;
+		width: 70px;
+		height: 105px;
 		object-fit: cover;
-		border-radius: 4px;
 		display: block;
 	}
 
 	.poster-placeholder {
-		width: 80px;
-		height: 120px;
+		width: 70px;
+		height: 105px;
 		background: #1a1a1a;
-		border-radius: 4px;
 	}
 
 	.info {
 		flex: 1;
-		padding-left: 12px;
+		padding-left: 10px;
 		display: flex;
 		flex-direction: column;
 	}
 
 	.title {
 		font-family: 'Rajdhani', sans-serif;
-		font-weight: 600;
+		font-weight: 700;
 		font-size: 1rem;
 		color: var(--text);
 	}
 
 	.year {
 		font-family: 'Space Mono', monospace;
-		font-size: 0.75rem;
+		font-size: 0.65rem;
 		color: var(--subtle);
 	}
 
 	.overview {
-		font-size: 0.8rem;
+		font-size: 0.75rem;
 		color: var(--subtle);
 		display: -webkit-box;
 		-webkit-line-clamp: 2;
 		line-clamp: 2;
 		-webkit-box-orient: vertical;
 		overflow: hidden;
-		margin: 0;
+		margin: 4px 0 0 0;
 	}
 
 	.actions {
 		margin-top: auto;
 		display: flex;
-		gap: 8px;
+		gap: 6px;
 	}
 
 	.btn-add {
 		background: var(--orange);
 		color: #000;
 		border: none;
-		height: 28px;
-		font-size: 0.75rem;
-		border-radius: 4px;
+		height: 24px;
+		font-size: 0.7rem;
+		font-family: 'Space Mono', monospace;
+		font-weight: 700;
+		text-transform: uppercase;
 		padding: 0 10px;
 		cursor: pointer;
 	}
@@ -117,9 +116,11 @@
 		background: transparent;
 		border: 1px solid var(--pink);
 		color: var(--pink);
-		height: 28px;
-		font-size: 0.75rem;
-		border-radius: 4px;
+		height: 24px;
+		font-size: 0.7rem;
+		font-family: 'Space Mono', monospace;
+		font-weight: 700;
+		text-transform: uppercase;
 		padding: 0 10px;
 		cursor: pointer;
 	}

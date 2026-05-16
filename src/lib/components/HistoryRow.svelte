@@ -57,7 +57,6 @@
 		font-size: 0.65rem;
 		color: var(--subtle);
 		background: var(--tile);
-		border-radius: 9999px;
 		padding: 2px 8px;
 		white-space: nowrap;
 		flex-shrink: 0;

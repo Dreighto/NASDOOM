@@ -19,9 +19,7 @@
 	);
 
 	const serviceLabel = $derived(
-		service === 'sabnzbd'
-			? 'SABnzbd'
-			: service.charAt(0).toUpperCase() + service.slice(1)
+		service === 'sabnzbd' ? 'SABnzbd' : service.charAt(0).toUpperCase() + service.slice(1)
 	);
 
 	function handleRestart() {
@@ -60,8 +58,7 @@
 		justify-content: space-between;
 		background: var(--tile);
 		border: 1px solid var(--border);
-		border-radius: 8px;
-		padding: 14px 16px;
+		padding: 10px 12px;
 	}
 
 	.left {
@@ -73,7 +70,6 @@
 	.dot {
 		width: 8px;
 		height: 8px;
-		border-radius: 9999px;
 		flex-shrink: 0;
 	}
 
@@ -99,14 +95,13 @@
 	.restart-btn {
 		font-family: 'Rajdhani', sans-serif;
 		font-weight: 600;
-		font-size: 0.85rem;
+		font-size: 0.75rem;
 		text-transform: uppercase;
 		letter-spacing: 0.05em;
 		color: var(--amber);
 		background: transparent;
 		border: 1px solid var(--amber);
-		border-radius: 6px;
-		padding: 6px 14px;
+		padding: 4px 10px;
 		cursor: pointer;
 		transition: background 0.15s ease;
 	}
@@ -122,8 +117,7 @@
 		transform: translateX(-50%);
 		background: var(--muted);
 		border: 1px solid var(--border);
-		border-radius: 8px;
-		padding: 8px 16px;
+		padding: 6px 12px;
 		font-family: 'Space Mono', monospace;
 		font-size: 0.75rem;
 		color: var(--text);

@@ -38,12 +38,11 @@
 	.card {
 		background: var(--tile);
 		border: 1px solid var(--border);
-		border-radius: 8px;
-		padding: 12px;
+		padding: 10px 12px;
 		width: 100%;
 		display: flex;
 		flex-direction: column;
-		gap: 8px;
+		gap: 6px;
 	}
 
 	.top-row {
@@ -68,7 +67,6 @@
 		background: var(--blue);
 		color: #fff;
 		padding: 2px 6px;
-		border-radius: 4px;
 		margin-left: 8px;
 		flex-shrink: 0;
 	}
@@ -76,14 +74,12 @@
 	.progress-track {
 		background: var(--muted);
 		height: 4px;
-		border-radius: 9999px;
 		overflow: hidden;
 	}
 
 	.progress-fill {
 		background: var(--blue);
 		height: 100%;
-		border-radius: 9999px;
 		transition: width 0.3s ease;
 	}
 
