@@ -12,7 +12,13 @@
 	let { service, status, port, url, onrestart }: Props = $props();
 
 	let showToast = $state(false);
-	let toastTimer: ReturnType<typeof setTimeout> | null = null;
+
+	$effect(() => {
+		if (showToast) {
+			const t = setTimeout(() => { showToast = false; }, 2500);
+			return () => clearTimeout(t);
+		}
+	});
 
 	const dotColor = $derived(
 		status === 'online' ? '#00ff88' : status === 'offline' ? 'var(--pink)' : 'var(--subtle)'
@@ -26,11 +32,7 @@
 		const confirmed = confirm(`Restart ${serviceLabel}?`);
 		if (!confirmed) return;
 		onrestart?.();
-		if (toastTimer) clearTimeout(toastTimer);
 		showToast = true;
-		toastTimer = setTimeout(() => {
-			showToast = false;
-		}, 2500);
 	}
 </script>
 
@@ -48,7 +50,7 @@
 </div>
 
 {#if showToast}
-	<div class="toast" role="status" aria-live="polite">Not implemented</div>
+	<div class="toast" role="status" aria-live="polite">Restart requested</div>
 {/if}
 
 <style>

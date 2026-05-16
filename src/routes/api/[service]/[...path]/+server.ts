@@ -32,12 +32,12 @@ async function proxy(request: Request, service: string, path: string): Promise<R
 	if (!cfg) return new Response('Unknown service', { status: 400 });
 
 	const incoming = new URL(request.url);
-	const target = new URL(`${cfg.baseUrl}/${path}`);
+	const safePath = path.split('/').filter(seg => seg !== '..' && seg !== '.').join('/');
+	const target = new URL(safePath, cfg.baseUrl + '/');
 
 	incoming.searchParams.forEach((v, k) => target.searchParams.set(k, v));
 
 	const headers = new Headers();
-	headers.set('Content-Type', 'application/json');
 	headers.set('Accept', request.headers.get('Accept') ?? 'application/json');
 
 	if (cfg.type === 'x-api-key') {
@@ -50,21 +50,28 @@ async function proxy(request: Request, service: string, path: string): Promise<R
 		headers.set('X-Plex-Token', cfg.token);
 	}
 
-	const body = request.method !== 'GET' && request.method !== 'HEAD'
-		? await request.arrayBuffer()
-		: undefined;
+	const hasBody = request.method === 'POST' || request.method === 'PUT' || request.method === 'PATCH';
+	const body = hasBody ? await request.arrayBuffer() : undefined;
+	if (hasBody) headers.set('Content-Type', 'application/json');
 
-	const upstream = await fetch(target.toString(), {
-		method: request.method,
-		headers,
-		body: body ?? undefined,
-		signal: AbortSignal.timeout(15_000)
-	});
-
-	return new Response(upstream.body, {
-		status: upstream.status,
-		headers: { 'Content-Type': upstream.headers.get('Content-Type') ?? 'application/json' }
-	});
+	try {
+		const upstream = await fetch(target.toString(), {
+			method: request.method,
+			headers,
+			body: body ?? undefined,
+			signal: AbortSignal.timeout(15_000)
+		});
+		
+		return new Response(upstream.body, {
+			status: upstream.status,
+			headers: { 'Content-Type': upstream.headers.get('Content-Type') ?? 'application/json' }
+		});
+	} catch (err) {
+		return new Response(JSON.stringify({ error: 'upstream_unreachable', detail: String(err) }), {
+			status: 502,
+			headers: { 'Content-Type': 'application/json' }
+		});
+	}
 }
 
 export const GET: RequestHandler = ({ request, params }) =>

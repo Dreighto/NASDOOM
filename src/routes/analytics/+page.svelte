@@ -25,20 +25,13 @@
 
 	onMount(async () => {
 		try {
-			const [homeStats, history, users, inactive, libraries] = await Promise.all([
+			const [homeStats, history, users, inactive] = await Promise.all([
 				getHomeStats(),
 				getPlayHistory({ limit: 500 }),
 				getUserStats(),
-				getInactiveUsers(30),
-				getLibraries()
+				getInactiveUsers(30)
 			]);
 
-			const unwatchedArrays = await Promise.all(
-				libraries.map((lib) => getUnwatched(lib.key).catch(() => []))
-			);
-			unwatchedItems = unwatchedArrays.flat().slice(0, 50);
-
-			// Extract stat tiles from homeStats
 			const playsStatObj = homeStats.find((s) => s.stat_id === 'plays_by_date');
 			if (playsStatObj && playsStatObj.rows.length > 0) {
 				const sum = playsStatObj.rows.reduce((acc, r) => acc + (r.total_plays ?? 0), 0);
@@ -60,7 +53,6 @@
 				topTitle = topTitleStat.rows[0].title ?? '—';
 			}
 
-			// Build chart: plays per day for last 30 days
 			const today = new Date();
 			const dateMap = new Map<string, number>();
 			for (let i = 29; i >= 0; i--) {
@@ -76,14 +68,23 @@
 			}
 			chartData = Array.from(dateMap.entries()).map(([date, count]) => ({ date, count }));
 
-			// Sort users by plays desc
 			userStats = [...users].sort((a, b) => b.plays - a.plays);
 			inactiveUsers = inactive;
-		} catch (e) {
-			error = e instanceof Error ? e.message : 'Failed to load analytics';
-		} finally {
-			loading = false;
+		} catch {
+			// Tautulli unavailable — stat tiles and chart stay at defaults
 		}
+
+		try {
+			const libraries = await getLibraries();
+			const unwatchedArrays = await Promise.all(
+				libraries.map((lib) => getUnwatched(lib.key).catch(() => []))
+			);
+			unwatchedItems = unwatchedArrays.flat().slice(0, 50);
+		} catch {
+			// Plex unavailable — unwatched list stays empty
+		}
+
+		loading = false;
 	});
 </script>
 

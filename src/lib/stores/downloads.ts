@@ -21,19 +21,22 @@ async function poll(): Promise<void> {
 	try {
 		const queue = await getQueue();
 		const speedBytesPerSec = parseFloat(queue.kbpersec) * 1024;
-		downloads.set(queue.slots.map((slot) => ({
+
+		const items: CombinedQueueItem[] = queue.slots.map((slot) => ({
 			id: slot.nzo_id,
 			name: slot.filename,
 			source: 'sabnzbd',
 			status: slot.status,
 			size: parseFloat(slot.mb) * 1024 * 1024,
 			sizeleft: parseFloat(slot.mbleft) * 1024 * 1024,
-			speed: speedBytesPerSec,
+			speed: slot.status === 'Downloading' ? speedBytesPerSec : 0,
 			eta: slot.timeleft || undefined,
 			progress: parseFloat(slot.percentage) / 100,
-		})));
+		}));
+
+		downloads.set(items);
 	} catch {
-		// keep last known state on transient errors
+		downloads.set([]);
 	}
 }
 

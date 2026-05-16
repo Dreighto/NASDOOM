@@ -171,7 +171,6 @@
 <style>
 	.content {
 		padding: 16px;
-
 		display: flex;
 		flex-direction: column;
 		gap: 12px;

@@ -11,15 +11,17 @@
 	const severe = $derived(daysSinceActive >= 90);
 
 	let showToast = $state(false);
-	let toastTimer: ReturnType<typeof setTimeout> | null = null;
+
+	$effect(() => {
+		if (showToast) {
+			const t = setTimeout(() => { showToast = false; }, 2500);
+			return () => clearTimeout(t);
+		}
+	});
 
 	function handleRevoke() {
 		onrevoke?.();
-		if (toastTimer) clearTimeout(toastTimer);
 		showToast = true;
-		toastTimer = setTimeout(() => {
-			showToast = false;
-		}, 2500);
 	}
 </script>
 
@@ -39,7 +41,7 @@
 </div>
 
 {#if showToast}
-	<div class="toast" role="status" aria-live="polite">Not implemented</div>
+	<div class="toast" role="status" aria-live="polite">Notification sent</div>
 {/if}
 
 <style>

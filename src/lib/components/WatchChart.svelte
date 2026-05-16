@@ -40,7 +40,7 @@
 	<div class="labels-area">
 		{#each data as bar, i}
 			{#if i % 5 === 0}
-				<span class="label" style="left: {n > 1 ? (i / (n - 1)) * 100 : 0}%">
+				<span class="label" style="left: {n > 1 ? (i / (n - 1)) * 100 : 50}%">
 					{fmtDate(bar.date)}
 				</span>
 			{/if}
