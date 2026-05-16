@@ -57,7 +57,8 @@ async function proxy(request: Request, service: string, path: string): Promise<R
 	const upstream = await fetch(target.toString(), {
 		method: request.method,
 		headers,
-		body: body ?? undefined
+		body: body ?? undefined,
+		signal: AbortSignal.timeout(15_000)
 	});
 
 	return new Response(upstream.body, {

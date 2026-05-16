@@ -18,32 +18,49 @@ export const downloads: Writable<CombinedQueueItem[]> = writable([]);
 let intervalId: ReturnType<typeof setInterval> | null = null;
 
 async function poll(): Promise<void> {
-	const queue = await getQueue();
-	const speedBytesPerSec = parseFloat(queue.kbpersec) * 1024;
-
-	const items: CombinedQueueItem[] = queue.slots.map((slot) => ({
-		id: slot.nzo_id,
-		name: slot.filename,
-		source: 'sabnzbd',
-		status: slot.status,
-		size: parseFloat(slot.mb) * 1024 * 1024,
-		sizeleft: parseFloat(slot.mbleft) * 1024 * 1024,
-		speed: speedBytesPerSec,
-		eta: slot.timeleft || undefined,
-		progress: parseFloat(slot.percentage) / 100,
-	}));
-
-	downloads.set(items);
+	try {
+		const queue = await getQueue();
+		const speedBytesPerSec = parseFloat(queue.kbpersec) * 1024;
+		downloads.set(queue.slots.map((slot) => ({
+			id: slot.nzo_id,
+			name: slot.filename,
+			source: 'sabnzbd',
+			status: slot.status,
+			size: parseFloat(slot.mb) * 1024 * 1024,
+			sizeleft: parseFloat(slot.mbleft) * 1024 * 1024,
+			speed: speedBytesPerSec,
+			eta: slot.timeleft || undefined,
+			progress: parseFloat(slot.percentage) / 100,
+		})));
+	} catch {
+		// keep last known state on transient errors
+	}
 }
 
-export function startPolling(): void {
+function startInterval(): void {
 	if (intervalId !== null) return;
 	void poll();
-	intervalId = setInterval(() => void poll(), 3000);
+	intervalId = setInterval(() => void poll(), 3_000);
 }
 
-export function stopPolling(): void {
+function stopInterval(): void {
 	if (intervalId === null) return;
 	clearInterval(intervalId);
 	intervalId = null;
+}
+
+function onVisibility(): void {
+	if (document.hidden) { stopInterval(); } else { void poll(); startInterval(); }
+}
+
+let listening = false;
+
+export function startPolling(): void {
+	startInterval();
+	if (!listening) { document.addEventListener('visibilitychange', onVisibility); listening = true; }
+}
+
+export function stopPolling(): void {
+	stopInterval();
+	if (listening) { document.removeEventListener('visibilitychange', onVisibility); listening = false; }
 }

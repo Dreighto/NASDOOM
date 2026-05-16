@@ -1,8 +1,6 @@
 <script lang="ts">
 	import '../app.css';
 	import { onMount, onDestroy } from 'svelte';
-	import { page } from '$app/stores';
-	import { fade } from 'svelte/transition';
 	import favicon from '$lib/assets/favicon.svg';
 	import NavBar from '$lib/components/NavBar.svelte';
 	import BottomNav from '$lib/components/BottomNav.svelte';
@@ -32,11 +30,9 @@
 <NavBar />
 
 <main class="console-viewport">
-	{#key $page.url.pathname}
-		<div in:fade={{ duration: 150 }} out:fade={{ duration: 150 }} class="page-transition-wrapper">
-			{@render children()}
-		</div>
-	{/key}
+	<div class="page-transition-wrapper">
+		{@render children()}
+	</div>
 </main>
 
 <BottomNav />
