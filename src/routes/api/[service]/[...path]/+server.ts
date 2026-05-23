@@ -5,6 +5,16 @@ import { env } from '$env/dynamic/private';
 // Helper to determine if we should force mock mode (e.g. for development or if env isn't fully configured)
 const FORCE_MOCKS = false;
 
+// In-memory response cache for heavy catalog endpoints
+interface ProxyCacheEntry {
+	data: any;
+	timestamp: number;
+}
+
+const proxyCache = new Map<string, ProxyCacheEntry>();
+const proxyFetchInProgress = new Set<string>(); // Prevent duplicate concurrent background fetches
+const PROXY_CACHE_TTL = 5 * 60 * 1000; // 5 minutes cache TTL
+
 // Recursive URL rewriter to redirect relative and absolute images back through our reverse proxy
 function rewriteUrls(obj: any, service: string): any {
 	if (obj === null || obj === undefined) return obj;
@@ -372,10 +382,91 @@ const handleProxy: RequestHandler = async ({ params, url, request }) => {
 	const serviceName = service.toLowerCase();
 	const { baseUrl, apiKey } = getServiceConfig(service);
 	
+	const reqMethod = request.method;
+	const isCacheable = reqMethod === 'GET' && (
+		(serviceName === 'radarr' && urlPath === 'v3/movie') ||
+		(serviceName === 'sonarr' && urlPath === 'v3/series')
+	);
+	const cacheKey = `${serviceName}:${urlPath}`;
+
+	if (isCacheable) {
+		const now = Date.now();
+		const cached = proxyCache.get(cacheKey);
+
+		if (cached && (now - cached.timestamp < PROXY_CACHE_TTL)) {
+			// Fresh cache hit
+			return json(cached.data, {
+				headers: {
+					'X-NASDOOM-Proxy': 'true',
+					'X-NASDOOM-Cache': 'HIT-FRESH'
+				}
+			});
+		}
+
+		if (cached) {
+			// Stale cache hit, return immediately and refresh in background
+			if (!proxyFetchInProgress.has(cacheKey)) {
+				proxyFetchInProgress.add(cacheKey);
+				
+				// Re-construct background destination URL
+				const queryParams = new URLSearchParams(url.searchParams);
+				let targetUrl = '';
+				if (urlPath.startsWith('v3/')) {
+					targetUrl = `${baseUrl}/api/${urlPath}`;
+				} else {
+					targetUrl = `${baseUrl}/${urlPath}`;
+				}
+				const bgUrl = queryParams.toString() ? `${targetUrl}?${queryParams.toString()}` : targetUrl;
+
+				(async () => {
+					try {
+						const bgHeaders = new Headers();
+						bgHeaders.set('X-Api-Key', apiKey);
+						
+						const controller = new AbortController();
+						const timeoutId = setTimeout(() => controller.abort(), 60000); // 60s background update limit
+						
+						const bgResponse = await fetch(bgUrl, {
+							method: 'GET',
+							headers: bgHeaders,
+							signal: controller.signal
+						});
+						
+						clearTimeout(timeoutId);
+						
+						if (bgResponse.ok) {
+							const rawData = await bgResponse.json();
+							const modifiedData = rewriteUrls(rawData, serviceName);
+							proxyCache.set(cacheKey, {
+								data: modifiedData,
+								timestamp: Date.now()
+							});
+							console.log(`[Cache] Background refresh succeeded for ${cacheKey}`);
+						} else {
+							console.error(`[Cache] Background refresh failed for ${cacheKey}: ${bgResponse.status}`);
+						}
+					} catch (e: any) {
+						console.error(`[Cache] Background refresh exception for ${cacheKey}:`, e.message || e);
+					} finally {
+						proxyFetchInProgress.delete(cacheKey);
+					}
+				})();
+			}
+
+			return json(cached.data, {
+				headers: {
+					'X-NASDOOM-Proxy': 'true',
+					'X-NASDOOM-Cache': 'HIT-STALE'
+				}
+			});
+		}
+	}
+
 	// If credentials or base url are missing, or we're forcing mocks, fall back to mock data
 	if (FORCE_MOCKS || !baseUrl || baseUrl.includes('NAS_IP') || baseUrl.includes('TBD')) {
 		// If the request is for an image cover, return an elegant redirect fallback instead of JSON
-		if (urlPath && (urlPath.includes('mediacover') || urlPath.includes('cover') || urlPath.endsWith('.jpg') || urlPath.endsWith('.png'))) {
+		const pathLower = urlPath ? urlPath.toLowerCase() : '';
+		if (pathLower && (pathLower.includes('mediacover') || pathLower.includes('cover') || pathLower.endsWith('.jpg') || pathLower.endsWith('.jpeg') || pathLower.endsWith('.png'))) {
 			let fallbackImageUrl = 'https://images.unsplash.com/photo-1594909122845-11baa439b7bf?w=400&q=80&fit=crop';
 			if (serviceName === 'sonarr') {
 				fallbackImageUrl = 'https://images.unsplash.com/photo-1594909122845-11baa439b7bf?w=400&q=80&fit=crop';
@@ -399,8 +490,15 @@ const handleProxy: RequestHandler = async ({ params, url, request }) => {
 	const queryParams = new URLSearchParams(url.searchParams);
 	
 	let targetUrl = '';
-	if ((serviceName === 'sonarr' || serviceName === 'radarr') && urlPath && urlPath.startsWith('v3/')) {
-		targetUrl = `${baseUrl}/api/${urlPath}`;
+	if ((serviceName === 'sonarr' || serviceName === 'radarr') && urlPath) {
+		const mediaCoverMatch = urlPath.match(/MediaCover(?:Proxy)?\/(.*)/i);
+		if (mediaCoverMatch) {
+			targetUrl = `${baseUrl}/api/v3/mediacover/${mediaCoverMatch[1]}`;
+		} else if (urlPath.startsWith('v3/')) {
+			targetUrl = `${baseUrl}/api/${urlPath}`;
+		} else {
+			targetUrl = `${baseUrl}/${urlPath}`;
+		}
 	} else if (serviceName === 'sabnzbd' && !urlPath) {
 		targetUrl = `${baseUrl}/api`;
 	} else {
@@ -409,7 +507,6 @@ const handleProxy: RequestHandler = async ({ params, url, request }) => {
 	
 	// Service-specific API key injection
 	const headers = new Headers();
-	const reqMethod = request.method;
 	let reqBody: any = null;
 	
 	if (reqMethod !== 'GET' && reqMethod !== 'HEAD') {
@@ -438,7 +535,7 @@ const handleProxy: RequestHandler = async ({ params, url, request }) => {
 	
 	try {
 		const controller = new AbortController();
-		const timeoutId = setTimeout(() => controller.abort(), 4000); // 4-second fail-closed timeout
+		const timeoutId = setTimeout(() => controller.abort(), 30000); // 30-second timeout for large libraries over Tailscale
 		
 		const response = await fetch(finalUrl, {
 			method: reqMethod,
@@ -451,7 +548,8 @@ const handleProxy: RequestHandler = async ({ params, url, request }) => {
 		
 		if (!response.ok) {
 			// If the request was for an image cover, return an elegant redirect fallback instead of JSON
-			if (urlPath && (urlPath.includes('mediacover') || urlPath.includes('cover') || urlPath.endsWith('.jpg') || urlPath.endsWith('.png'))) {
+			const pathLower = urlPath ? urlPath.toLowerCase() : '';
+			if (pathLower && (pathLower.includes('mediacover') || pathLower.includes('cover') || pathLower.endsWith('.jpg') || pathLower.endsWith('.jpeg') || pathLower.endsWith('.png'))) {
 				let fallbackImageUrl = 'https://images.unsplash.com/photo-1594909122845-11baa439b7bf?w=400&q=80&fit=crop';
 				if (serviceName === 'sonarr') {
 					fallbackImageUrl = 'https://images.unsplash.com/photo-1594909122845-11baa439b7bf?w=400&q=80&fit=crop';
@@ -475,8 +573,19 @@ const handleProxy: RequestHandler = async ({ params, url, request }) => {
 		if (contentType.includes('application/json') || contentType.includes('text/json')) {
 			const data = await response.json();
 			const modifiedData = rewriteUrls(data, serviceName);
+			
+			if (isCacheable) {
+				proxyCache.set(cacheKey, {
+					data: modifiedData,
+					timestamp: Date.now()
+				});
+			}
+
 			return json(modifiedData, {
-				headers: { 'X-NASDOOM-Proxy': 'true' }
+				headers: {
+					'X-NASDOOM-Proxy': 'true',
+					'X-NASDOOM-Cache': 'MISS'
+				}
 			});
 		} else {
 			// Stream raw binary back (images, media, etc.)
@@ -498,7 +607,8 @@ const handleProxy: RequestHandler = async ({ params, url, request }) => {
 	} catch (err: any) {
 		// On connection refused, timeout, or any other fetch exception:
 		// If requesting an image, redirect to beautiful fallback poster
-		if (urlPath && (urlPath.includes('mediacover') || urlPath.includes('cover') || urlPath.endsWith('.jpg') || urlPath.endsWith('.png'))) {
+		const pathLower = urlPath ? urlPath.toLowerCase() : '';
+		if (pathLower && (pathLower.includes('mediacover') || pathLower.includes('cover') || pathLower.endsWith('.jpg') || pathLower.endsWith('.jpeg') || pathLower.endsWith('.png'))) {
 			let fallbackImageUrl = 'https://images.unsplash.com/photo-1594909122845-11baa439b7bf?w=400&q=80&fit=crop';
 			if (serviceName === 'sonarr') {
 				fallbackImageUrl = 'https://images.unsplash.com/photo-1594909122845-11baa439b7bf?w=400&q=80&fit=crop';

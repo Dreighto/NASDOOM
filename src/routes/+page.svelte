@@ -29,20 +29,25 @@
 
 	async function loadHomeData() {
 		try {
-			const [activity, stats] = await Promise.all([
+			const [activity, stats, libSummary] = await Promise.all([
 				getActivity(),
-				getHomeStats()
+				getHomeStats(),
+				fetch('/api/library-summary').then(res => res.ok ? res.json() : null).catch(() => null)
 			]);
 
 			streamCount = activity?.stream_count || '0';
 			sessions = activity?.sessions || [];
 
-			// Populate library totals
-			// Under real Tautulli stats, we extract actual library counts if present,
-			// or default to realistic mock totals for the dashboard overview.
-			moviesCount = 842;
-			showsCount = 148;
-			episodesCount = 12450;
+			if (libSummary) {
+				moviesCount = libSummary.moviesCount;
+				showsCount = libSummary.showsCount;
+				episodesCount = libSummary.episodesCount;
+			} else {
+				// Elegant realistic fallbacks if backend is offline
+				moviesCount = 842;
+				showsCount = 148;
+				episodesCount = 12450;
+			}
 		} catch (e) {
 			console.error('Failed to load home telemetry:', e);
 			streamCount = '0';
