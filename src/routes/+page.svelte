@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { systemStore } from '$lib/stores/system';
-	import { downloadsStore } from '$lib/stores/downloads';
+	import { systemStore } from '$lib/stores/system.svelte';
+	import { downloadsStore } from '$lib/stores/downloads.svelte';
 	import { getActivity, getHomeStats, type TautulliSession } from '$lib/api/tautulli';
 	import PageHeader from '$lib/components/PageHeader.svelte';
 	import SectionLabel from '$lib/components/SectionLabel.svelte';

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { downloadsStore } from '$lib/stores/downloads';
+	import { downloadsStore } from '$lib/stores/downloads.svelte';
 	import { getHistory as getSabHistory, pauseQueue as pauseSab, resumeQueue as resumeSab } from '$lib/api/sabnzbd';
 	import { getHistory as getNzbHistory, pauseDownload as pauseNzb, resumeDownload as resumeNzb } from '$lib/api/nzbget';
 	import PageHeader from '$lib/components/PageHeader.svelte';

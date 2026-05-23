@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { systemStore } from '$lib/stores/system';
+	import { systemStore } from '$lib/stores/system.svelte';
 	import { page } from '$app/stores';
 
 	let { title = '' } = $props();

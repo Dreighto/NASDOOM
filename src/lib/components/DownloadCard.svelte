@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { DownloadItem } from '$lib/stores/downloads';
+	import type { DownloadItem } from '$lib/stores/downloads.svelte';
 	import StatusBadge from './StatusBadge.svelte';
 
 	let { item } = $props<{ item: DownloadItem }>();
