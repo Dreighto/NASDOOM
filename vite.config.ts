@@ -5,7 +5,7 @@ import { defineConfig } from 'vite';
 export default defineConfig({
 	plugins: [tailwindcss(), sveltekit()],
 	server: {
-		host: true,
+		host: '0.0.0.0',
 		allowedHosts: true,
 		fs: {
 			allow: ['D:/dev/nasdoom', 'D:/nasdoom']
