@@ -6,6 +6,9 @@ export default defineConfig({
 	plugins: [tailwindcss(), sveltekit()],
 	server: {
 		host: true,
-		allowedHosts: true
+		allowedHosts: true,
+		fs: {
+			allow: ['D:/dev/nasdoom', 'D:/nasdoom']
+		}
 	}
 });

@@ -174,6 +174,15 @@
 		}
 	}
 
+	// Dynamic dual-source poster URL resolution helper
+	function resolvePoster(images: any[]) {
+		const posterObj = images?.find((img: any) => img.coverType === 'poster');
+		if (!posterObj) return '';
+		const url = posterObj.url || '';
+		const remoteUrl = posterObj.remoteUrl || '';
+		return url.toLowerCase().includes('mediacoverproxy') ? (remoteUrl || url) : (url || remoteUrl);
+	}
+
 	onMount(() => {
 		loadLibrary();
 	});
@@ -204,8 +213,7 @@
 		<div class="grid grid-cols-2 gap-3.5 mt-1">
 			{#each filteredItems as item (item.id || item.title)}
 				<!-- Poster resolver -->
-				{@const posterObj = item.images?.find((img: any) => img.coverType === 'poster')}
-				{@const poster = posterObj?.remoteUrl || posterObj?.url || ''}
+				{@const poster = resolvePoster(item.images)}
 				<!-- Status resolver -->
 				{@const status = type === 'movie' 
 					? ((item as any).hasFile ? 'completed' : (item.monitored ? 'active' : 'unmonitored'))
@@ -234,8 +242,7 @@
 
 	<!-- 3. BOTTOM INSPECT DRAWER SHEET -->
 	{#if activeItem}
-		{@const posterObj = activeItem.images?.find((img: any) => img.coverType === 'poster')}
-		{@const poster = posterObj?.remoteUrl || posterObj?.url || ''}
+		{@const poster = resolvePoster(activeItem.images)}
 		<!-- Backdrop -->
 		<!-- svelte-ignore a11y_click_events_have_key_events -->
 		<!-- svelte-ignore a11y_no_static_element_interactions -->

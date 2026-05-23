@@ -147,6 +147,15 @@
 		}
 	}
 
+	// Dynamic dual-source poster URL resolution helper
+	function resolvePoster(images: any[]) {
+		const posterObj = images?.find((img: any) => img.coverType === 'poster');
+		if (!posterObj) return '';
+		const url = posterObj.url || '';
+		const remoteUrl = posterObj.remoteUrl || '';
+		return url.toLowerCase().includes('mediacoverproxy') ? (remoteUrl || url) : (url || remoteUrl);
+	}
+
 	onMount(() => {
 		loadQualityProfiles();
 	});
@@ -202,8 +211,7 @@
 		<div class="grid grid-cols-2 gap-3.5 mt-2">
 			{#each results as item (item.id || item.tvdbId || item.tmdbId || item.title)}
 				<!-- Find Poster URL -->
-				{@const posterObj = item.images?.find((img: any) => img.coverType === 'poster')}
-				{@const poster = posterObj?.remoteUrl || posterObj?.url || ''}
+				{@const poster = resolvePoster(item.images)}
 				<MediaCard 
 					title={item.title}
 					year={item.year}
@@ -226,8 +234,7 @@
 
 	<!-- 4. BOTTOM CONFIRMATION SHEET DRAWER -->
 	{#if activeMedia}
-		{@const posterObj = activeMedia.images?.find((img: any) => img.coverType === 'poster')}
-		{@const poster = posterObj?.remoteUrl || posterObj?.url || ''}
+		{@const poster = resolvePoster(activeMedia.images)}
 		<!-- Backdrop -->
 		<!-- svelte-ignore a11y_click_events_have_key_events -->
 		<!-- svelte-ignore a11y_no_static_element_interactions -->
