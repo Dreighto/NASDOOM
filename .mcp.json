@@ -1,0 +1,75 @@
+{
+  "mcpServers": {
+    "logueos-gateway": {
+      "type": "http",
+      "url": "http://127.0.0.1:18766/mcp",
+      "comment": "LogueOS kernel gateway, shared across projects under D:/dev. Provides: linear_*, perplexity_search, github_*, fs_*, n8n_*. Some gateway tools (service_restart, dispatch_worker, worker_*, telegram_send_message, system_check_*) target project-miru's services and do NOT apply to NASDOOM — ignore them."
+    },
+    "filesystem": {
+      "type": "stdio",
+      "command": "docker",
+      "args": [
+        "run",
+        "-i",
+        "--rm",
+        "--mount",
+        "type=bind,src=D:/nasdoom,dst=/projects/nasdoom",
+        "mcp/filesystem",
+        "/projects/nasdoom"
+      ]
+    },
+    "git": {
+      "type": "stdio",
+      "command": "npx.cmd",
+      "args": [
+        "-y",
+        "@cyanheads/git-mcp-server@latest"
+      ],
+      "env": {
+        "MCP_TRANSPORT_TYPE": "stdio",
+        "GIT_BASE_DIR": "D:\\nasdoom",
+        "npm_config_cache": "D:\\nasdoom\\.npm-cache"
+      }
+    },
+    "nasdoom_memory": {
+      "type": "stdio",
+      "command": "uvx",
+      "args": [
+        "mcp-server-sqlite",
+        "--db-path",
+        "D:\\nasdoom\\data\\nasdoom_memory.db"
+      ]
+    },
+    "perplexity": {
+      "command": "cmd",
+      "args": [
+        "/c",
+        "npx.cmd",
+        "-y",
+        "@perplexity-ai/mcp-server"
+      ],
+      "env": {}
+    },
+    "sequential-thinking": {
+      "type": "stdio",
+      "command": "npx.cmd",
+      "args": [
+        "-y",
+        "@modelcontextprotocol/server-sequential-thinking"
+      ],
+      "env": {}
+    },
+    "playwright": {
+      "type": "stdio",
+      "command": "npx.cmd",
+      "args": [
+        "-y",
+        "@playwright/mcp@latest",
+        "--isolated"
+      ],
+      "env": {
+        "npm_config_cache": "D:\\nasdoom\\.npm-cache"
+      }
+    }
+  }
+}

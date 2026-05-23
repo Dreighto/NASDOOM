@@ -1,0 +1,17 @@
+{
+  "permissions": {
+    "allow": [
+      "mcp__claude_ai_Linear__list_issues",
+      "Bash(python *)"
+    ]
+  },
+  "enabledMcpjsonServers": [
+    "miru-gateway",
+    "filesystem",
+    "git",
+    "nasdoom_memory",
+    "perplexity",
+    "sequential-thinking",
+    "playwright"
+  ]
+}

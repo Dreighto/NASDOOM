@@ -6,3 +6,5 @@ node_modules/
 .env.*.local
 dist/
 *.log
+*.db
+.npm-cache/
