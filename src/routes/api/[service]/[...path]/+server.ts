@@ -1,9 +1,62 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import * as env from '$env/static/private';
+import { env } from '$env/dynamic/private';
 
 // Helper to determine if we should force mock mode (e.g. for development or if env isn't fully configured)
 const FORCE_MOCKS = false;
+
+// Recursive URL rewriter to redirect relative and absolute images back through our reverse proxy
+function rewriteUrls(obj: any, service: string): any {
+	if (obj === null || obj === undefined) return obj;
+	
+	if (typeof obj === 'string') {
+		// 1. Check if it is a relative mediacover URL
+		const mediacoverIndex = obj.indexOf('/mediacover/');
+		if (mediacoverIndex !== -1) {
+			const subPath = obj.substring(mediacoverIndex + '/mediacover/'.length);
+			return `/api/${service}/v3/mediacover/${subPath}`;
+		}
+		if (obj.startsWith('mediacover/')) {
+			return `/api/${service}/v3/${obj}`;
+		}
+		
+		// 2. Check if it is an absolute remote URL from metadata providers (TVDB, TMDB, fanart.tv)
+		if (obj.startsWith('http://') || obj.startsWith('https://')) {
+			// Skip if it is already an unsplash image or our own api proxy-image URL
+			if (obj.includes('unsplash.com') || obj.includes('/api/proxy-image')) {
+				return obj;
+			}
+			// Route common artwork domains and images through our server-side image proxy
+			if (
+				obj.includes('thetvdb.com') || 
+				obj.includes('tmdb.org') || 
+				obj.includes('fanart.tv') ||
+				obj.endsWith('.jpg') || 
+				obj.endsWith('.jpeg') || 
+				obj.endsWith('.png') ||
+				obj.includes('cover') ||
+				obj.includes('poster')
+			) {
+				return `/api/proxy-image?url=${encodeURIComponent(obj)}`;
+			}
+		}
+		return obj;
+	}
+	
+	if (Array.isArray(obj)) {
+		return obj.map(item => rewriteUrls(item, service));
+	}
+	
+	if (typeof obj === 'object') {
+		const newObj: any = {};
+		for (const key of Object.keys(obj)) {
+			newObj[key] = rewriteUrls(obj[key], service);
+		}
+		return newObj;
+	}
+	
+	return obj;
+}
 
 // ── Service Port & URL Resolution ──────────────────────────────────────────
 function getServiceConfig(service: string) {
@@ -28,7 +81,23 @@ function getMockData(service: string, urlPath: string, searchParams: URLSearchPa
 				{ id: 103, title: 'The Last of Us', year: 2023, status: 'continuing', images: [{ coverType: 'poster', url: 'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=400' }], seasons: [1, 2] },
 				{ id: 104, title: 'Succession', year: 2018, status: 'ended', images: [{ coverType: 'poster', url: 'https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=400' }], seasons: [1, 2, 3, 4] }
 			];
-			return allLookup.filter(item => item.title.toLowerCase().includes(term));
+			const filtered = allLookup.filter(item => item.title.toLowerCase().includes(term));
+			if (filtered.length > 0) return filtered;
+			
+			if (term.trim()) {
+				const capitalizedTerm = term.split(' ').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+				return [
+					{ 
+						id: Math.floor(Math.random() * 1000) + 1000, 
+						title: capitalizedTerm, 
+						year: new Date().getFullYear(), 
+						status: 'continuing', 
+						images: [{ coverType: 'poster', url: 'https://images.unsplash.com/photo-1594909122845-11baa439b7bf?w=400' }], 
+						seasons: [1] 
+					}
+				];
+			}
+			return [];
 		}
 		
 		if (urlPath.includes('v3/series')) {
@@ -91,7 +160,22 @@ function getMockData(service: string, urlPath: string, searchParams: URLSearchPa
 				{ id: 202, title: 'Blade Runner 2049', year: 2017, status: 'released', images: [{ coverType: 'poster', url: 'https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=400' }] },
 				{ id: 203, title: 'Interstellar', year: 2014, status: 'released', images: [{ coverType: 'poster', url: 'https://images.unsplash.com/photo-1451187580459-43490279c0fa?w=400' }] }
 			];
-			return allLookup.filter(item => item.title.toLowerCase().includes(term));
+			const filtered = allLookup.filter(item => item.title.toLowerCase().includes(term));
+			if (filtered.length > 0) return filtered;
+			
+			if (term.trim()) {
+				const capitalizedTerm = term.split(' ').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+				return [
+					{ 
+						id: Math.floor(Math.random() * 1000) + 2000, 
+						title: capitalizedTerm, 
+						year: new Date().getFullYear(), 
+						status: 'released', 
+						images: [{ coverType: 'poster', url: 'https://images.unsplash.com/photo-1485846234645-a62644f84728?w=400' }] 
+					}
+				];
+			}
+			return [];
 		}
 		
 		if (urlPath.includes('v3/movie')) {
@@ -269,10 +353,25 @@ const handleProxy: RequestHandler = async ({ params, url, request }) => {
 		return json({ error: 'Missing service parameter' }, { status: 400 });
 	}
 	
+	const serviceName = service.toLowerCase();
 	const { baseUrl, apiKey } = getServiceConfig(service);
 	
 	// If credentials or base url are missing, or we're forcing mocks, fall back to mock data
 	if (FORCE_MOCKS || !baseUrl || baseUrl.includes('NAS_IP') || baseUrl.includes('TBD')) {
+		// If the request is for an image cover, return an elegant redirect fallback instead of JSON
+		if (urlPath && (urlPath.includes('mediacover') || urlPath.includes('cover') || urlPath.endsWith('.jpg') || urlPath.endsWith('.png'))) {
+			let fallbackImageUrl = 'https://images.unsplash.com/photo-1594909122845-11baa439b7bf?w=400&q=80&fit=crop';
+			if (serviceName === 'sonarr') {
+				fallbackImageUrl = 'https://images.unsplash.com/photo-1594909122845-11baa439b7bf?w=400&q=80&fit=crop';
+			} else if (serviceName === 'radarr') {
+				fallbackImageUrl = 'https://images.unsplash.com/photo-1485846234645-a62644f84728?w=400&q=80&fit=crop';
+			}
+			return new Response(null, {
+				status: 307,
+				headers: { 'Location': fallbackImageUrl }
+			});
+		}
+
 		const mockResponse = getMockData(service, urlPath || '', url.searchParams, request.method);
 		// Append a _mocked header indicator so the UI can flag that it's running on mock data
 		return json(mockResponse, {
@@ -282,7 +381,15 @@ const handleProxy: RequestHandler = async ({ params, url, request }) => {
 	
 	// Construct the actual destination URL
 	const queryParams = new URLSearchParams(url.searchParams);
-	let targetUrl = `${baseUrl}/${urlPath}`;
+	
+	let targetUrl = '';
+	if ((serviceName === 'sonarr' || serviceName === 'radarr') && urlPath && urlPath.startsWith('v3/')) {
+		targetUrl = `${baseUrl}/api/${urlPath}`;
+	} else if (serviceName === 'sabnzbd' && !urlPath) {
+		targetUrl = `${baseUrl}/api`;
+	} else {
+		targetUrl = `${baseUrl}/${urlPath}`;
+	}
 	
 	// Service-specific API key injection
 	const headers = new Headers();
@@ -294,7 +401,6 @@ const handleProxy: RequestHandler = async ({ params, url, request }) => {
 		headers.set('Content-Type', request.headers.get('Content-Type') || 'application/json');
 	}
 	
-	const serviceName = service.toLowerCase();
 	if (serviceName === 'sonarr' || serviceName === 'radarr') {
 		headers.set('X-Api-Key', apiKey);
 	} else if (serviceName === 'sabnzbd') {
@@ -328,6 +434,20 @@ const handleProxy: RequestHandler = async ({ params, url, request }) => {
 		clearTimeout(timeoutId);
 		
 		if (!response.ok) {
+			// If the request was for an image cover, return an elegant redirect fallback instead of JSON
+			if (urlPath && (urlPath.includes('mediacover') || urlPath.includes('cover') || urlPath.endsWith('.jpg') || urlPath.endsWith('.png'))) {
+				let fallbackImageUrl = 'https://images.unsplash.com/photo-1594909122845-11baa439b7bf?w=400&q=80&fit=crop';
+				if (serviceName === 'sonarr') {
+					fallbackImageUrl = 'https://images.unsplash.com/photo-1594909122845-11baa439b7bf?w=400&q=80&fit=crop';
+				} else if (serviceName === 'radarr') {
+					fallbackImageUrl = 'https://images.unsplash.com/photo-1485846234645-a62644f84728?w=400&q=80&fit=crop';
+				}
+				return new Response(null, {
+					status: 307,
+					headers: { 'Location': fallbackImageUrl }
+				});
+			}
+
 			// If we get an error from the live service, return the structured mock data as fallback
 			const mockResponse = getMockData(service, urlPath || '', url.searchParams, reqMethod);
 			return json(mockResponse, {
@@ -335,9 +455,46 @@ const handleProxy: RequestHandler = async ({ params, url, request }) => {
 			});
 		}
 		
-		const data = await response.json();
-		return json(data);
+		const contentType = response.headers.get('Content-Type') || '';
+		if (contentType.includes('application/json') || contentType.includes('text/json')) {
+			const data = await response.json();
+			const modifiedData = rewriteUrls(data, serviceName);
+			return json(modifiedData, {
+				headers: { 'X-NASDOOM-Proxy': 'true' }
+			});
+		} else {
+			// Stream raw binary back (images, media, etc.)
+			const headers = new Headers();
+			headers.set('Content-Type', contentType || 'application/octet-stream');
+			
+			const cacheControl = response.headers.get('Cache-Control');
+			if (cacheControl) {
+				headers.set('Cache-Control', cacheControl);
+			} else {
+				headers.set('Cache-Control', 'public, max-age=31536000, immutable');
+			}
+			
+			return new Response(response.body, {
+				status: response.status,
+				headers
+			});
+		}
 	} catch (err: any) {
+		// On connection refused, timeout, or any other fetch exception:
+		// If requesting an image, redirect to beautiful fallback poster
+		if (urlPath && (urlPath.includes('mediacover') || urlPath.includes('cover') || urlPath.endsWith('.jpg') || urlPath.endsWith('.png'))) {
+			let fallbackImageUrl = 'https://images.unsplash.com/photo-1594909122845-11baa439b7bf?w=400&q=80&fit=crop';
+			if (serviceName === 'sonarr') {
+				fallbackImageUrl = 'https://images.unsplash.com/photo-1594909122845-11baa439b7bf?w=400&q=80&fit=crop';
+			} else if (serviceName === 'radarr') {
+				fallbackImageUrl = 'https://images.unsplash.com/photo-1485846234645-a62644f84728?w=400&q=80&fit=crop';
+			}
+			return new Response(null, {
+				status: 307,
+				headers: { 'Location': fallbackImageUrl, 'X-NASDOOM-Live-Error': err.message || 'fetch_failed' }
+			});
+		}
+
 		// On connection refused, timeout, or any other fetch exception, return elegant mock data
 		const mockResponse = getMockData(service, urlPath || '', url.searchParams, reqMethod);
 		return json(mockResponse, {

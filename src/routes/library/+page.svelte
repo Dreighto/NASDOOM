@@ -262,7 +262,7 @@
 				<!-- Poster -->
 				<div class="w-14 aspect-[2/3] bg-black/40 rounded overflow-hidden border border-white/5 flex-shrink-0">
 					{#if poster}
-						<img src={poster} alt="" class="w-full h-full object-cover" />
+						<img src={poster} alt="" class="w-full h-full object-cover" referrerpolicy="no-referrer" />
 					{/if}
 				</div>
 				<!-- Details -->

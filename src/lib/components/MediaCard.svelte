@@ -48,6 +48,7 @@
 				class="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
 				onerror={() => imageError = true}
 				loading="lazy"
+				referrerpolicy="no-referrer"
 			/>
 		{:else}
 			<!-- High-Tech Cyberpunk Placeholder -->
