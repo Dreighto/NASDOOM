@@ -12,7 +12,7 @@ export interface SonarrSeries {
 		episodeCount: number;
 		sizeOnDisk: number;
 	};
-	images: Array<{ coverType: string; url: string }>;
+	images: Array<{ coverType: string; url: string; remoteUrl?: string }>;
 }
 
 export interface SonarrEpisode {

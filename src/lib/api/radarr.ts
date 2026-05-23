@@ -8,7 +8,7 @@ export interface RadarrMovie {
 	sizeOnDisk?: number;
 	qualityProfileId?: number;
 	path?: string;
-	images: Array<{ coverType: string; url: string }>;
+	images: Array<{ coverType: string; url: string; remoteUrl?: string }>;
 }
 
 export interface RadarrQueueItem {

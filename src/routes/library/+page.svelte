@@ -202,9 +202,10 @@
 		</div>
 	{:else if filteredItems.length > 0}
 		<div class="grid grid-cols-2 gap-3.5 mt-1">
-			{#each filteredItems as item}
+			{#each filteredItems as item (item.id || item.title)}
 				<!-- Poster resolver -->
-				{@const poster = item.images?.find((img: any) => img.coverType === 'poster')?.url || ''}
+				{@const posterObj = item.images?.find((img: any) => img.coverType === 'poster')}
+				{@const poster = posterObj?.remoteUrl || posterObj?.url || ''}
 				<!-- Status resolver -->
 				{@const status = type === 'movie' 
 					? ((item as any).hasFile ? 'completed' : (item.monitored ? 'active' : 'unmonitored'))
@@ -233,7 +234,8 @@
 
 	<!-- 3. BOTTOM INSPECT DRAWER SHEET -->
 	{#if activeItem}
-		{@const poster = activeItem.images?.find((img: any) => img.coverType === 'poster')?.url || ''}
+		{@const posterObj = activeItem.images?.find((img: any) => img.coverType === 'poster')}
+		{@const poster = posterObj?.remoteUrl || posterObj?.url || ''}
 		<!-- Backdrop -->
 		<!-- svelte-ignore a11y_click_events_have_key_events -->
 		<!-- svelte-ignore a11y_no_static_element_interactions -->

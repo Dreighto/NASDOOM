@@ -19,6 +19,13 @@
 
 	let imageError = $state(false);
 
+	// Reset image error state when the poster URL changes to handle list element reuse in Svelte
+	$effect(() => {
+		if (posterUrl) {
+			imageError = false;
+		}
+	});
+
 	// Fallback to high-tech cyberpunk gradients if poster is missing or fails to load
 	const fallbackBg = $derived.by(() => {
 		if (type === 'movie') {
