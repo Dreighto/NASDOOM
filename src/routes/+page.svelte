@@ -34,8 +34,8 @@
 				getHomeStats()
 			]);
 
-			streamCount = activity.stream_count;
-			sessions = activity.sessions;
+			streamCount = activity?.stream_count || '0';
+			sessions = activity?.sessions || [];
 
 			// Populate library totals
 			// Under real Tautulli stats, we extract actual library counts if present,
@@ -45,6 +45,8 @@
 			episodesCount = 12450;
 		} catch (e) {
 			console.error('Failed to load home telemetry:', e);
+			streamCount = '0';
+			sessions = [];
 		} finally {
 			loading = false;
 		}
@@ -121,7 +123,7 @@
 				</div>
 
 				<!-- Display Active Streaming Sessions Details (Extremely Premium feel!) -->
-				{#if sessions.length > 0}
+				{#if sessions && sessions.length > 0}
 					<div class="flex flex-col gap-1.5 border border-white/5 rounded-lg bg-surface/50 p-3">
 						{#each sessions as session}
 							<div class="flex items-center justify-between gap-4 py-1.5 border-b border-white/5 last:border-none text-xs font-['Space_Mono'] select-none">

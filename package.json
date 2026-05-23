@@ -14,12 +14,13 @@
 		"lint": "prettier --check . && eslint ."
 	},
 	"devDependencies": {
+		"@eslint/compat": "^1.2.4",
+		"@eslint/js": "^9.18.0",
 		"@sveltejs/adapter-node": "^5.2.12",
 		"@sveltejs/kit": "^2.15.1",
 		"@sveltejs/vite-plugin-svelte": "^5.0.3",
 		"@tailwindcss/vite": "^4.0.0",
-		"@eslint/compat": "^1.2.4",
-		"@eslint/js": "^9.18.0",
+		"@types/node": "^25.9.1",
 		"eslint": "^9.18.0",
 		"eslint-config-prettier": "^9.1.0",
 		"eslint-plugin-svelte": "^2.46.1",

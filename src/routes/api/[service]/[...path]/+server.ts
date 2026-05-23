@@ -10,14 +10,30 @@ function rewriteUrls(obj: any, service: string): any {
 	if (obj === null || obj === undefined) return obj;
 	
 	if (typeof obj === 'string') {
-		// 1. Check if it is a relative mediacover URL
-		const mediacoverIndex = obj.indexOf('/mediacover/');
-		if (mediacoverIndex !== -1) {
-			const subPath = obj.substring(mediacoverIndex + '/mediacover/'.length);
-			return `/api/${service}/v3/mediacover/${subPath}`;
+		// 1. Check if it is a relative MediaCover or MediaCoverProxy URL (case-insensitive)
+		const lowerObj = obj.toLowerCase();
+		
+		if (lowerObj.includes('/mediacoverproxy/')) {
+			const index = lowerObj.indexOf('/mediacoverproxy/');
+			const actualPath = obj.substring(index); // keeps original casing, e.g. "/MediaCoverProxy/..."
+			const cleanPath = actualPath.startsWith('/') ? actualPath.substring(1) : actualPath;
+			return `/api/${service}/${cleanPath}`;
 		}
-		if (obj.startsWith('mediacover/')) {
-			return `/api/${service}/v3/${obj}`;
+		
+		if (lowerObj.includes('/mediacover/')) {
+			const index = lowerObj.indexOf('/mediacover/');
+			const actualPath = obj.substring(index); // keeps original casing, e.g. "/MediaCover/..."
+			const cleanPath = actualPath.startsWith('/') ? actualPath.substring(1) : actualPath;
+			return `/api/${service}/${cleanPath}`;
+		}
+
+		if (
+			obj.startsWith('MediaCover/') || 
+			obj.startsWith('mediacover/') || 
+			obj.startsWith('MediaCoverProxy/') || 
+			obj.startsWith('mediacoverproxy/')
+		) {
+			return `/api/${service}/${obj}`;
 		}
 		
 		// 2. Check if it is an absolute remote URL from metadata providers (TVDB, TMDB, fanart.tv)
