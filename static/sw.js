@@ -3,14 +3,18 @@ self.addEventListener('install', () => {
 	self.skipWaiting();
 });
 
-self.addEventListener('activate', () => {
-	self.registration.unregister()
-		.then(() => self.clients.matchAll())
-		.then((clients) => {
-			clients.forEach((client) => {
-				if (client.navigate) {
-					client.navigate(client.url);
-				}
-			});
-		});
+self.addEventListener('activate', (e) => {
+	e.waitUntil(
+		caches.keys()
+			.then((keys) => Promise.all(keys.map((key) => caches.delete(key))))
+			.then(() => self.registration.unregister())
+			.then(() => self.clients.matchAll())
+			.then((clients) => {
+				clients.forEach((client) => {
+					if (client.navigate) {
+						client.navigate(client.url);
+					}
+				});
+			})
+	);
 });
