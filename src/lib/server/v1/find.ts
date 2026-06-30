@@ -37,9 +37,18 @@ const TOP_LABEL: Record<number, string> = {
 	7000: 'Books',
 	8000: 'Other'
 };
-function catLabel(ids: number[]): string {
-	const top = Math.floor((ids[0] ?? 8000) / 1000) * 1000;
-	return TOP_LABEL[top] ?? 'Other';
+function catLabel(ids: number[], scope: string): string {
+	// keep standard newznab top-levels only (indexers also emit 100000+ dupes that pollute ids[0]),
+	// and prefer the category that matches what the user actually searched.
+	const tops = ids.filter((i) => i >= 1000 && i < 10000).map((i) => Math.floor(i / 1000) * 1000);
+	const want: Record<string, number[]> = {
+		music: [3000],
+		software: [4000],
+		games: [1000, 4000],
+		books: [7000]
+	};
+	const pick = tops.find((t) => (want[scope] ?? []).includes(t)) ?? tops[0];
+	return (pick != null && TOP_LABEL[pick]) || scope.charAt(0).toUpperCase() + scope.slice(1);
 }
 function leafCats(categories: unknown): number[] {
 	if (!Array.isArray(categories)) return [];
@@ -123,7 +132,7 @@ export async function findContent(q: string, scope: string): Promise<FindRespons
 			grabs: num(get(x, 'grabs')) ?? 0,
 			indexer: str(get(x, 'indexer')) ?? '',
 			ageDays: num(get(x, 'age')),
-			category: catLabel(leafCats(get(x, 'categories'))),
+			category: catLabel(leafCats(get(x, 'categories')), scope),
 			protocol: str(get(x, 'protocol')) ?? 'usenet'
 		});
 	}
