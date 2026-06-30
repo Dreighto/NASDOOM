@@ -60,10 +60,11 @@ export async function addTitle(opts: AddOpts): Promise<AddResult> {
 	// burning two upstream calls resolving root folder + profile
 	if (opts.kind === 'movie' && !opts.tmdbId)
 		return { ok: false, error: 'tmdbId_required', status: 400 };
-	if (opts.kind === 'tv' && !opts.tvdbId)
-		return { ok: false, error: 'tvdbId_required', status: 400 };
+	// TV: accept EITHER id — OMNI discover results are often tmdb-only; we resolve tvdb below.
+	if (opts.kind === 'tv' && !opts.tvdbId && !opts.tmdbId)
+		return { ok: false, error: 'id_required', status: 400 };
 
-	// double-add guard — never drive a title that's already managed
+	// movie double-add guard — never drive a title that's already managed (by tmdbId, cheap)
 	if (opts.kind === 'movie' && opts.tmdbId) {
 		const ex = await callUpstream('radarr', '/api/v3/movie', {
 			query: { tmdbId: String(opts.tmdbId) }
@@ -78,20 +79,7 @@ export async function addTitle(opts: AddOpts): Promise<AddResult> {
 			};
 		}
 	}
-	if (opts.kind === 'tv' && opts.tvdbId) {
-		const ex = await callUpstream('sonarr', '/api/v3/series', {
-			query: { tvdbId: String(opts.tvdbId) }
-		});
-		if (ex.ok && Array.isArray(ex.json) && ex.json.length) {
-			return {
-				ok: false,
-				error: 'already_managed',
-				status: 409,
-				managed: true,
-				arrId: num(get(ex.json[0], 'id'))
-			};
-		}
-	}
+	// (TV double-add guard runs AFTER the lookup, once we know the resolved tvdbId.)
 
 	const rootFolderPath = opts.rootFolderPath ?? (await firstRootFolder(service));
 	const qualityProfileId = opts.qualityProfileId ?? (await defaultQualityProfile(service));
@@ -104,44 +92,61 @@ export async function addTitle(opts: AddOpts): Promise<AddResult> {
 
 	// The arr POST needs the FULL object (title/images/titleSlug) — a bare {tmdbId} throws a
 	// NullReferenceException in FileNameBuilder. So look the title up, then merge add fields.
-	let path: string;
-	let lookupPath: string;
-	let term: string;
-	if (opts.kind === 'movie') {
-		if (!opts.tmdbId) return { ok: false, error: 'tmdbId_required', status: 400 };
-		path = '/api/v3/movie';
-		lookupPath = '/api/v3/movie/lookup';
-		term = `tmdb:${opts.tmdbId}`;
-	} else {
-		if (!opts.tvdbId) return { ok: false, error: 'tvdbId_required', status: 400 };
-		path = '/api/v3/series';
-		lookupPath = '/api/v3/series/lookup';
-		term = `tvdb:${opts.tvdbId}`;
-	}
+	// Sonarr's lookup accepts term=tmdb:{id} too, so a tmdb-only TV title resolves fine; the
+	// full object it returns carries the tvdbId we then guard + key on.
+	const isMovie = opts.kind === 'movie';
+	const path = isMovie ? '/api/v3/movie' : '/api/v3/series';
+	const lookupPath = isMovie ? '/api/v3/movie/lookup' : '/api/v3/series/lookup';
+	const term = isMovie
+		? `tmdb:${opts.tmdbId}`
+		: opts.tvdbId
+			? `tvdb:${opts.tvdbId}`
+			: `tmdb:${opts.tmdbId}`;
 
 	const lr = await callUpstream(service, lookupPath, { query: { term } });
 	if (!lr.ok || !Array.isArray(lr.json) || !lr.json.length) {
 		return { ok: false, error: 'lookup_failed', status: 502 };
 	}
+	const full = lr.json[0] as Record<string, unknown>;
+
+	// TV double-add guard — now we know the resolved tvdbId (from the lookup or the input)
+	if (!isMovie) {
+		const resolvedTvdb = num(get(full, 'tvdbId')) ?? opts.tvdbId;
+		if (resolvedTvdb) {
+			const ex = await callUpstream('sonarr', '/api/v3/series', {
+				query: { tvdbId: String(resolvedTvdb) }
+			});
+			if (ex.ok && Array.isArray(ex.json) && ex.json.length) {
+				return {
+					ok: false,
+					error: 'already_managed',
+					status: 409,
+					managed: true,
+					arrId: num(get(ex.json[0], 'id'))
+				};
+			}
+		}
+	}
+
 	const body: Record<string, unknown> = {
-		...(lr.json[0] as Record<string, unknown>),
+		...full,
 		qualityProfileId,
 		rootFolderPath,
 		monitored,
-		...(opts.kind === 'movie'
+		...(isMovie
 			? { minimumAvailability: 'released', addOptions: { searchForMovie: search } }
 			: { seasonFolder: true, addOptions: { searchForMissingEpisodes: search, monitor: 'all' } })
 	};
 
 	const r = await callUpstream(service, path, { method: 'POST', body });
 	if (!r.ok) return { ok: false, error: r.error ?? 'add_failed', status: r.status };
-	// key must reconcile with the OMNI Title key: movie→tmdb:movie, tv→tmdb:tv (or tvdb:tv fallback)
-	const key =
-		opts.kind === 'movie'
-			? `tmdb:movie:${opts.tmdbId}`
-			: opts.tmdbId
-				? `tmdb:tv:${opts.tmdbId}`
-				: `tvdb:tv:${opts.tvdbId}`;
+	// key reconciles with the OMNI Title key: movie→tmdb:movie, tv→tmdb:tv (tvdb:tv fallback)
+	const tvdbForKey = num(get(full, 'tvdbId')) ?? opts.tvdbId;
+	const key = isMovie
+		? `tmdb:movie:${opts.tmdbId}`
+		: opts.tmdbId
+			? `tmdb:tv:${opts.tmdbId}`
+			: `tvdb:tv:${tvdbForKey}`;
 	return {
 		ok: true,
 		key,

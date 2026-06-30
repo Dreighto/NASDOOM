@@ -114,9 +114,13 @@ export async function getHome(): Promise<HomeResponse> {
 	}));
 
 	// ── hero: a STATE PICK (spec) — top of continue-watching to resume, else the newest
-	// recently-added title to feature. Never a random poster.
-	const heroSrc =
-		onDeckItems[0] ?? recentItems.find((m) => str(get(m, 'type')) === 'movie') ?? recentItems[0];
+	// recently-added title to feature (preferring a movie/show for the backdrop, falling back
+	// to the very newest item). Never a random poster.
+	const isHeroable = (m: unknown) => {
+		const t = str(get(m, 'type'));
+		return t === 'movie' || t === 'show';
+	};
+	const heroSrc = onDeckItems[0] ?? recentItems.find(isHeroable) ?? recentItems[0];
 	const heroIsResume = onDeckItems.length > 0 && heroSrc === onDeckItems[0];
 	const hero: HeroCard | null = heroSrc
 		? {
@@ -148,17 +152,20 @@ export async function getHome(): Promise<HomeResponse> {
 	}
 
 	// ── live activity (queue) ──
-	const qOk = queue.status === 'fulfilled';
-	const liveSection = qOk
-		? section('live-activity', 'ok', {
-				downloading: queue.value.global.downloading,
-				speedBytesPerSec: queue.value.global.speedBytesPerSec,
-				paused: queue.value.global.paused,
-				items: queue.value.items
-					.slice(0, 5)
-					.map((i) => ({ title: i.title, progress: i.progress, status: i.status }))
-			})
-		: sectionFrom('live-activity', false, null, 'queue failed');
+	// getQueue() reports lane health in lanes[] and does NOT throw when a lane is down, so a
+	// fulfilled promise alone isn't "ok": if a lane is unreachable the section is 'degraded'.
+	const liveSection =
+		queue.status === 'fulfilled'
+			? section('live-activity', queue.value.lanes.every((l) => l.ok) ? 'ok' : 'degraded', {
+					downloading: queue.value.global.downloading,
+					speedBytesPerSec: queue.value.global.speedBytesPerSec,
+					paused: queue.value.global.paused,
+					lanes: queue.value.lanes,
+					items: queue.value.items
+						.slice(0, 5)
+						.map((i) => ({ title: i.title, progress: i.progress, status: i.status }))
+				})
+			: sectionFrom('live-activity', false, null, 'queue failed');
 
 	return {
 		generatedAt: new Date().toISOString(),

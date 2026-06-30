@@ -93,7 +93,8 @@ async function sabLane(): Promise<{
 	const r = await callUpstream('sabnzbd', '/api', { query: { mode: 'queue', output: 'json' } });
 	if (!r.ok || !r.json) return { items: [], global: {}, ok: false };
 	const q = get(r.json, 'queue') ?? {};
-	const slots = (get(q, 'slots') as unknown[]) ?? [];
+	const rawSlots = get(q, 'slots');
+	const slots = Array.isArray(rawSlots) ? rawSlots : []; // a bad-but-200 shape must not throw
 	const items: QueueItem[] = slots.map((raw) => {
 		const mb = num(get(raw, 'mb'));
 		const mbleft = num(get(raw, 'mbleft'));
@@ -126,7 +127,8 @@ async function sabLane(): Promise<{
 async function arrLane(service: 'sonarr' | 'radarr'): Promise<{ items: QueueItem[]; ok: boolean }> {
 	const r = await callUpstream(service, '/api/v3/queue', { query: { pageSize: '100' } });
 	if (!r.ok || !r.json) return { items: [], ok: false };
-	const records = (get(r.json, 'records') as unknown[]) ?? [];
+	const rawRecords = get(r.json, 'records');
+	const records = Array.isArray(rawRecords) ? rawRecords : []; // bad-but-200 shape must not throw
 	const items: QueueItem[] = records.map((rec) => {
 		const size = num(get(rec, 'size'));
 		const sizeleft = num(get(rec, 'sizeleft'));

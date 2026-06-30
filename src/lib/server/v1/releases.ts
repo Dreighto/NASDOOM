@@ -46,9 +46,11 @@ const str = (v: unknown): string | undefined => (v == null ? undefined : String(
 
 function parseQuality(title: string): string | undefined {
 	const t = title.toLowerCase();
+	// key off RESOLUTION first — WEB-DL/BluRay/etc are sources, not resolutions (a WEB-DL is
+	// usually HD/UHD), so they must not fall into the SD bucket.
 	if (/2160p|\buhd\b|\b4k\b/.test(t)) return 'uhd';
 	if (/1080p|720p|\bfhd\b|\bhd\b/.test(t)) return 'hd';
-	if (/480p|\bsd\b|dvdrip|web-?dl/.test(t)) return 'sd';
+	if (/480p|\bsd\b|dvdrip|dvdscr|\bcam\b|\bts\b/.test(t)) return 'sd';
 	return undefined;
 }
 function leafCats(categories: unknown): number[] {

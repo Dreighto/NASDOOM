@@ -58,11 +58,13 @@ export async function globalCommand(
 const ARR: Record<string, ServiceId> = { sonarr: 'sonarr', radarr: 'radarr' };
 
 export async function itemCommand(id: string, action: string, value?: number): Promise<CmdResult> {
-	// arr-import item id looks like "sonarr:123" — cancel only (C3)
+	// arr-import item id looks like "sonarr:123" — cancel only (C3). The record id is
+	// concatenated into a path and callUpstream's `new URL` normalizes `..`, so a crafted id
+	// (sonarr:1%2F..%2Fblocklist) could escape to another arr endpoint — require digits only.
 	if (id.includes(':')) {
 		const [svc, rec] = id.split(':');
 		const service = ARR[svc];
-		if (!service) return { ok: false, action, target: id, error: 'bad_id' };
+		if (!service || !/^\d+$/.test(rec)) return { ok: false, action, target: id, error: 'bad_id' };
 		if (action !== 'cancel')
 			return { ok: false, action, target: id, error: 'unsupported_on_import_lane' };
 		const r = await callUpstream(service, `/api/v3/queue/${rec}`, {

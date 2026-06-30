@@ -12,15 +12,20 @@ type Subscriber = (frame: QueueResponse) => void;
 const subs = new Set<Subscriber>();
 let timer: ReturnType<typeof setInterval> | null = null;
 let last: QueueResponse | null = null;
+let inFlight = false; // guard so a slow getQueue() doesn't let ticks stack up
 
 const INTERVAL_MS = 1500;
 
 async function tick(): Promise<void> {
+	if (inFlight) return; // previous poll still running — skip this tick, don't pile on
+	inFlight = true;
 	let frame: QueueResponse;
 	try {
 		frame = await getQueue();
 	} catch {
 		return; // skip a bad poll; keep the stream alive
+	} finally {
+		inFlight = false;
 	}
 	last = frame;
 	for (const s of [...subs]) {

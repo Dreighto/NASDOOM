@@ -33,5 +33,8 @@ export const POST: RequestHandler = async ({ request }) => {
 	};
 
 	const result = await addTitle(opts);
-	return json(result, { status: result.ok ? 200 : (result.status ?? 422) });
+	// clamp non-HTTP statuses: addTitle returns status 0 on upstream transport failure, and
+	// `?? 422` would not catch 0, making json() throw RangeError (status must be 200-599)
+	const httpStatus = result.ok ? 200 : result.status && result.status >= 400 ? result.status : 502;
+	return json(result, { status: httpStatus });
 };

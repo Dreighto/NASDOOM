@@ -84,7 +84,7 @@ items take all four; `arr-import` items take `cancel` only (others → 422 `unsu
 
 Front-door dashboard. `{ generatedAt, hero, sections: Section[] }`.
 
-- `hero`: `{ ratingKey, kind, title, subtitle?, year?, poster?, summary?, backdrop?, state: 'resume'|'featured', progress? }` — a state pick (top of continue-watching, else newest recently-added).
+- `hero`: `{ ratingKey, type, title, subtitle?, year?, poster?, summary?, backdrop?, state: 'resume'|'featured', progress? }` — a state pick: top of continue-watching (`resume`), else the newest recently-added **movie/show** (`featured`), falling back to the newest item. `type` is the raw Plex type (movie/episode/season/show) — note HOME cards use `type`, OMNI titles use `kind` (movie/tv).
 - Sections (in order): `live-activity` (queue summary), `continue-watching` (`TitleCard[]` with `progress`), `pending-requests` (`{ count, items }`), `recently-added` (`TitleCard[]`).
 - `TitleCard`: `{ ratingKey?, type, title, subtitle?, year?, poster?, progress? }`. Poster = `/v1/img/plex/...`.
 
@@ -128,7 +128,9 @@ Body `{ kind, tmdbId?|tvdbId?, qualityProfileId?, rootFolderPath?, monitored?, s
 
 ### `GET /v1/requests?filter={all|pending|approved|...}&take={n}`
 
-Friend-request concierge. `{ generatedAt, counts, requests: RequestItem[] }`.
+Friend-request concierge. `{ generatedAt, ok, counts, requests: RequestItem[] }`. `ok:false`
+means the request-list upstream was unreachable (distinct from a genuine empty list — don't
+render "no requests" when `ok` is false).
 
 - `RequestItem`: `{ id, requestedBy, kind, tmdbId, title, year?, poster?, state, stateLabel, source: 'auto'|'manual', progress?, plexUrl?, since? }`
 - `state` / `stateLabel`: `needs_approval`→"Needs your approval", `awaiting_release`→"Not out yet — grabs on release", `downloading`→"On its way", `processing`→"Being set up", `partial`→"Partly available", `available`→"Ready to watch", `declined`→"Declined".

@@ -36,6 +36,7 @@ interface Disk {
 }
 interface ArrData {
 	qpOk: boolean;
+	rfOk: boolean;
 	dsOk: boolean;
 	profiles: Profile[];
 	rootFolders: RootFolder[];
@@ -53,6 +54,7 @@ async function arrData(service: ServiceId): Promise<ArrData> {
 	const dsJson = ds.status === 'fulfilled' && ds.value.ok ? ds.value.json : undefined;
 	return {
 		qpOk: Array.isArray(qpJson),
+		rfOk: Array.isArray(rfJson),
 		dsOk: Array.isArray(dsJson),
 		profiles: arr(qpJson).map((p) => ({
 			id: num(get(p, 'id')) ?? 0,
@@ -125,7 +127,14 @@ export async function getControl(): Promise<ControlResponse> {
 	]);
 
 	const health = healthR.status === 'fulfilled' ? healthR.value : null;
-	const empty: ArrData = { qpOk: false, dsOk: false, profiles: [], rootFolders: [], disks: [] };
+	const empty: ArrData = {
+		qpOk: false,
+		rfOk: false,
+		dsOk: false,
+		profiles: [],
+		rootFolders: [],
+		disks: []
+	};
 	const radarr = radarrR.status === 'fulfilled' ? radarrR.value : empty;
 	const sonarr = sonarrR.status === 'fulfilled' ? sonarrR.value : empty;
 	const fr = friendsR.status === 'fulfilled' ? friendsR.value : { ok: false, data: [] as Friend[] };
@@ -153,7 +162,9 @@ export async function getControl(): Promise<ControlResponse> {
 		percentFull: p.totalBytes ? Math.round((100 * (p.totalBytes - p.freeBytes)) / p.totalBytes) : 0
 	}));
 
-	const profilesStatus = pairStatus(radarr.qpOk, sonarr.qpOk);
+	// the profiles section carries BOTH quality profiles and root folders — an arr is only
+	// fully healthy here when both loaded (else the add-picker silently gets empty root folders)
+	const profilesStatus = pairStatus(radarr.qpOk && radarr.rfOk, sonarr.qpOk && sonarr.rfOk);
 	const storageStatus = pairStatus(radarr.dsOk, sonarr.dsOk);
 
 	return {

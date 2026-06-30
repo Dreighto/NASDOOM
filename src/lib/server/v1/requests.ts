@@ -55,6 +55,7 @@ export interface RequestItem {
 
 export interface RequestsResponse {
 	generatedAt: string;
+	ok: boolean; // false = the request list upstream was unreachable/bad — NOT "zero requests"
 	counts: Record<string, number>;
 	requests: RequestItem[];
 }
@@ -128,9 +129,22 @@ export async function getRequests(opts: {
 
 	const results =
 		listR.status === 'fulfilled' && listR.value.ok ? get(listR.value.json, 'results') : undefined;
-	if (!Array.isArray(results)) return { generatedAt, counts, requests: [] };
+	// ok:false means the list upstream was unreachable/bad — distinct from a genuine empty list
+	if (!Array.isArray(results)) return { generatedAt, ok: false, counts, requests: [] };
 
 	const today = new Date().toISOString().slice(0, 10);
+
+	// dedupe enrichment by tmdbId so N requests for the same title aren't N upstream calls
+	const enrichCache = new Map<string, ReturnType<typeof enrich>>();
+	const enrichOnce = (kind: 'movie' | 'tv', tmdbId: number) => {
+		const k = `${kind}:${tmdbId}`;
+		let p = enrichCache.get(k);
+		if (!p) {
+			p = enrich(kind, tmdbId);
+			enrichCache.set(k, p);
+		}
+		return p;
+	};
 
 	const requests = await Promise.all(
 		results.map(async (x): Promise<RequestItem> => {
@@ -138,7 +152,7 @@ export async function getRequests(opts: {
 			const is4k = get(x, 'is4k') === true; // read the 4k track when the request is for 4k
 			const tmdbId = num(get(media, 'tmdbId'));
 			const kind: 'movie' | 'tv' = str(get(media, 'mediaType')) === 'tv' ? 'tv' : 'movie';
-			const meta = tmdbId ? await enrich(kind, tmdbId) : { title: 'Unknown title' };
+			const meta = tmdbId ? await enrichOnce(kind, tmdbId) : { title: 'Unknown title' };
 
 			const mediaStatus = num(get(media, is4k ? 'status4k' : 'status'));
 			const releaseInFuture = !!meta.releaseDate && meta.releaseDate.slice(0, 10) > today;
@@ -163,7 +177,7 @@ export async function getRequests(opts: {
 		})
 	);
 
-	return { generatedAt, counts, requests };
+	return { generatedAt, ok: true, counts, requests };
 }
 
 // ── actions ──────────────────────────────────────────────────────────────────
