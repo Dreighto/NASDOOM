@@ -115,6 +115,11 @@ export async function getTitle(kind: 'movie' | 'tv', tmdbId: number): Promise<Ti
 		managed = ex.ok && Array.isArray(ex.json) && ex.json.length > 0;
 	}
 
+	// Jellyseerr's iOSPlexUrl omits metadataType, which the Plex iOS app NEEDS to navigate —
+	// without it the link opens Plex's home instead of the item. 1 = movie, 2 = show.
+	const iosPlex = str(get(mediaInfo, 'iOSPlexUrl'));
+	const plexDeepLink = iosPlex ? `${iosPlex}&metadataType=${kind === 'movie' ? 1 : 2}` : undefined;
+
 	return {
 		key: `tmdb:${kind}:${tmdbId}`,
 		kind,
@@ -148,7 +153,7 @@ export async function getTitle(kind: 'movie' | 'tv', tmdbId: number): Promise<Ti
 		presence: { inLibrary: mediaStatus === 4 || mediaStatus === 5, managed },
 		plexRatingKey: str(get(mediaInfo, 'ratingKey')),
 		// iOS deep link that opens the item itself (the plain plex:// scheme lands on Plex home)
-		plexUrl: str(get(mediaInfo, 'iOSPlexUrl')),
+		plexUrl: plexDeepLink,
 		plexWebUrl: str(get(mediaInfo, 'mediaUrl'))
 	};
 }
