@@ -56,6 +56,8 @@ export interface TitleDetail {
 	ids: { tmdb: number; imdb?: string; tvdb?: number };
 	presence: { inLibrary: boolean; managed: boolean };
 	plexRatingKey?: string;
+	plexUrl?: string; // iOS deep link that opens the specific item (not the Plex home)
+	plexWebUrl?: string; // app.plex.tv web fallback
 }
 
 function runtimeText(kind: 'movie' | 'tv', d: unknown): string | undefined {
@@ -144,6 +146,9 @@ export async function getTitle(kind: 'movie' | 'tv', tmdbId: number): Promise<Ti
 		trailerKey: trailer(d),
 		ids: { tmdb: tmdbId, imdb, tvdb },
 		presence: { inLibrary: mediaStatus === 4 || mediaStatus === 5, managed },
-		plexRatingKey: str(get(mediaInfo, 'ratingKey'))
+		plexRatingKey: str(get(mediaInfo, 'ratingKey')),
+		// iOS deep link that opens the item itself (the plain plex:// scheme lands on Plex home)
+		plexUrl: str(get(mediaInfo, 'iOSPlexUrl')),
+		plexWebUrl: str(get(mediaInfo, 'mediaUrl'))
 	};
 }

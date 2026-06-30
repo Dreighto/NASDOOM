@@ -164,7 +164,7 @@ Operator status + settings. `{ generatedAt, health: <GET /v1/health body>, secti
 Rich metadata for the tap-a-poster detail view. `{ key, kind, tmdbId, title, year?, tagline?,
 overview?, poster?, backdrop?, genres: string[], runtimeText?, rating?, status?, releaseDate?,
 seasons?, episodes?, cast: [{name, character?, profile?}], leadCredit?, trailerKey?,
-ids: {tmdb, imdb?, tvdb?}, presence: {inLibrary, managed}, plexRatingKey? }`.
+ids: {tmdb, imdb?, tvdb?}, presence: {inLibrary, managed}, plexRatingKey?, plexUrl?, plexWebUrl? }`. `plexUrl` is the iOS deep link that opens the item (not Plex home).
 
 - `poster`/`backdrop`/`cast.profile` are absolute TMDB CDN URLs. `trailerKey` is a YouTube key.
 - `runtimeText` is "2h 35m" (movie) or "3 seasons · 19 episodes" (tv). `leadCredit` = director / creator.
