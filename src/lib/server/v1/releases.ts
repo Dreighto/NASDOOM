@@ -55,6 +55,12 @@ function leafCats(categories: unknown): number[] {
 	if (!Array.isArray(categories)) return [];
 	return categories.map((c) => num(get(c, 'id'))).filter((x): x is number => x != null);
 }
+// never expose a guid that embeds a credential — torrent indexers sometimes do (usenet here doesn't)
+function safeGuid(g: unknown): string {
+	const s = str(g) ?? '';
+	return /[?&](api_?key|passkey|pass|token|secret)=/i.test(s) ? '' : s;
+}
+
 function toRelease(x: unknown, matchedBy: Release['matchedBy']): Release {
 	const title = str(get(x, 'title')) ?? '';
 	return {
@@ -63,7 +69,7 @@ function toRelease(x: unknown, matchedBy: Release['matchedBy']): Release {
 		grabs: num(get(x, 'grabs')) ?? 0,
 		indexer: str(get(x, 'indexer')) ?? '',
 		indexerId: num(get(x, 'indexerId')) ?? 0,
-		guid: str(get(x, 'guid')) ?? '',
+		guid: safeGuid(get(x, 'guid')),
 		protocol: str(get(x, 'protocol')) ?? 'usenet',
 		categories: leafCats(get(x, 'categories')),
 		quality: parseQuality(title),
@@ -111,19 +117,22 @@ export async function getReleases(opts: ReleasesOpts): Promise<ReleasesResponse>
 		else if (opts.tvdb && relTvdb && relTvdb === opts.tvdb) matched.push(toRelease(x, 'tvdb'));
 	}
 
-	// guarded fuzzy fallback only when no id-match landed (weak, flagged for the client)
+	// guarded fuzzy fallback only when no id-match landed (weak, flagged for the client).
+	// Word-BOUNDARY match, not bare substring — else 'her' matches Big HERo / godfatHER / wHERe.
 	let releases = matched;
 	if (releases.length === 0) {
 		const nq = q
 			.toLowerCase()
 			.replace(/[^a-z0-9 ]/g, '')
 			.trim();
-		releases = all
-			.filter((x) => {
-				const t = (str(get(x, 'title')) ?? '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ');
-				return nq.length > 2 && t.includes(nq);
-			})
-			.map((x) => toRelease(x, 'fuzzy'));
+		if (nq.length > 2) {
+			const rx = new RegExp(`\\b${nq.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`);
+			releases = all
+				.filter((x) =>
+					rx.test((str(get(x, 'title')) ?? '').toLowerCase().replace(/[^a-z0-9 ]/g, ' '))
+				)
+				.map((x) => toRelease(x, 'fuzzy'));
+		}
 	}
 
 	releases.sort((a, b) => b.grabs - a.grabs);

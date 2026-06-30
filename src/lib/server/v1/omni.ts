@@ -105,6 +105,7 @@ export async function getOmni(query: string): Promise<OmniResponse> {
 
 	const titles = new Map<string, OmniTitle>();
 	const jsOrder = new Map<string, number>(); // Jellyseerr's TMDB relevance order, for tie-breaks
+	const byTvdb = new Map<number, string>(); // tvdbId → Title key, so a Sonarr row with tmdbId 0 merges onto the spine row
 	const upsert = (key: string, kind: TitleKind, seed: Partial<OmniTitle>): OmniTitle => {
 		let t = titles.get(key);
 		if (!t) {
@@ -153,7 +154,10 @@ export async function getOmni(query: string): Promise<OmniResponse> {
 					const rk = str(get(mi, 'ratingKey'));
 					if (rk) t.plex = { ratingKey: rk };
 					const tvdb = num(get(mi, 'tvdbId'));
-					if (tvdb) t.ids.tvdb = tvdb;
+					if (tvdb) {
+						t.ids.tvdb = tvdb;
+						byTvdb.set(tvdb, t.key); // index so a tmdb-less Sonarr row merges here
+					}
 					const imdb = str(get(mi, 'imdbId'));
 					if (imdb) t.ids.imdb = imdb;
 				}
@@ -164,7 +168,7 @@ export async function getOmni(query: string): Promise<OmniResponse> {
 	// 2. Radarr overlay — managed(id>0) on movies
 	const raOk = radarr.status === 'fulfilled' && radarr.value.ok;
 	if (raOk && radarr.status === 'fulfilled' && Array.isArray(radarr.value.json)) {
-		for (const r of (radarr.value.json as unknown[]).slice(0, 12)) {
+		for (const r of (radarr.value.json as unknown[]).slice(0, 30)) {
 			const tmdb = num(get(r, 'tmdbId'));
 			if (!tmdb) continue;
 			const t = upsert(`tmdb:movie:${tmdb}`, 'movie', {
@@ -188,14 +192,17 @@ export async function getOmni(query: string): Promise<OmniResponse> {
 		}
 	}
 
-	// 3. Sonarr overlay — managed(id>0) on tv (tmdb key, tvdb fallback when tmdbId is 0)
+	// 3. Sonarr overlay — managed(id>0) on tv. tmdbId is often 0 for TVDB-native series (anime):
+	// merge onto an existing spine row by tvdbId before falling back to a tvdb-keyed row, else
+	// the owned show splits into two cards (one inLibrary, one managed) — breaks the keystone.
 	const soOk = sonarr.status === 'fulfilled' && sonarr.value.ok;
 	if (soOk && sonarr.status === 'fulfilled' && Array.isArray(sonarr.value.json)) {
-		for (const r of (sonarr.value.json as unknown[]).slice(0, 12)) {
+		for (const r of (sonarr.value.json as unknown[]).slice(0, 30)) {
 			const tmdb = num(get(r, 'tmdbId'));
 			const tvdb = num(get(r, 'tvdbId'));
-			const key = tmdb ? `tmdb:tv:${tmdb}` : tvdb ? `tvdb:tv:${tvdb}` : null;
+			const key = tmdb ? `tmdb:tv:${tmdb}` : tvdb ? (byTvdb.get(tvdb) ?? `tvdb:tv:${tvdb}`) : null;
 			if (!key) continue;
+			if (tvdb && !byTvdb.has(tvdb)) byTvdb.set(tvdb, key);
 			const t = upsert(key, 'tv', {
 				title: str(get(r, 'title')) ?? '',
 				year: num(get(r, 'year')),

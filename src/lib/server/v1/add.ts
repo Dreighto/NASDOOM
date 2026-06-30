@@ -56,6 +56,13 @@ async function defaultQualityProfile(service: Service): Promise<number | undefin
 export async function addTitle(opts: AddOpts): Promise<AddResult> {
 	const service: Service = opts.kind === 'tv' ? 'sonarr' : 'radarr';
 
+	// validate the required id FIRST — a missing id must be a clean 400, never a 500 after
+	// burning two upstream calls resolving root folder + profile
+	if (opts.kind === 'movie' && !opts.tmdbId)
+		return { ok: false, error: 'tmdbId_required', status: 400 };
+	if (opts.kind === 'tv' && !opts.tvdbId)
+		return { ok: false, error: 'tvdbId_required', status: 400 };
+
 	// double-add guard — never drive a title that's already managed
 	if (opts.kind === 'movie' && opts.tmdbId) {
 		const ex = await callUpstream('radarr', '/api/v3/movie', {
@@ -93,7 +100,7 @@ export async function addTitle(opts: AddOpts): Promise<AddResult> {
 	}
 
 	const monitored = opts.monitored ?? true;
-	const search = opts.searchNow ?? true;
+	const search = opts.searchNow ?? false; // never auto-grab unless explicitly asked
 
 	// The arr POST needs the FULL object (title/images/titleSlug) — a bare {tmdbId} throws a
 	// NullReferenceException in FileNameBuilder. So look the title up, then merge add fields.
@@ -128,9 +135,16 @@ export async function addTitle(opts: AddOpts): Promise<AddResult> {
 
 	const r = await callUpstream(service, path, { method: 'POST', body });
 	if (!r.ok) return { ok: false, error: r.error ?? 'add_failed', status: r.status };
+	// key must reconcile with the OMNI Title key: movie→tmdb:movie, tv→tmdb:tv (or tvdb:tv fallback)
+	const key =
+		opts.kind === 'movie'
+			? `tmdb:movie:${opts.tmdbId}`
+			: opts.tmdbId
+				? `tmdb:tv:${opts.tmdbId}`
+				: `tvdb:tv:${opts.tvdbId}`;
 	return {
 		ok: true,
-		key: `tmdb:${opts.kind}:${opts.tmdbId ?? ''}`,
+		key,
 		managed: true,
 		arrId: num(get(r.json, 'id')),
 		searchTriggered: search // the 201 is NOT "download done" — the arr searches async
