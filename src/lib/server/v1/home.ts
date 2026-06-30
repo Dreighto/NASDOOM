@@ -123,7 +123,8 @@ async function resolveShowTmdb(ratingKey: string): Promise<number | undefined> {
 
 export async function getHome(): Promise<HomeResponse> {
 	const [recent, onDeck, requests, queue] = await Promise.allSettled([
-		plexMeta('/library/recentlyAdded', { 'X-Plex-Container-Size': '18', includeGuids: '1' }),
+		// fetch extra so the shelf stays full after per-show dedup (many episodes → one card)
+		plexMeta('/library/recentlyAdded', { 'X-Plex-Container-Size': '50', includeGuids: '1' }),
 		plexMeta('/library/onDeck', { 'X-Plex-Container-Size': '12', includeGuids: '1' }),
 		callUpstream('jellyseerr', '/api/v1/request', {
 			query: { filter: 'pending', take: '12', sort: 'added' }
@@ -132,7 +133,18 @@ export async function getHome(): Promise<HomeResponse> {
 	]);
 
 	const recentOk = recent.status === 'fulfilled' && recent.value.ok;
-	const recentItems = recent.status === 'fulfilled' ? recent.value.items : [];
+	const recentRaw = recent.status === 'fulfilled' ? recent.value.items : [];
+	// one card per show: collapse multiple recently-added episodes/seasons of the same show
+	// (movies stay unique). recentlyAdded is newest-first, so the first kept is the most recent.
+	const seenShow = new Set<string>();
+	const recentItems = recentRaw
+		.filter((m) => {
+			const key = showRatingKey(m) ?? str(get(m, 'ratingKey'));
+			if (!key || seenShow.has(key)) return false;
+			seenShow.add(key);
+			return true;
+		})
+		.slice(0, 18); // cap the shelf after dedup
 	const onDeckItems = onDeck.status === 'fulfilled' ? onDeck.value.items : [];
 
 	// ── detail targets: resolve each card to (kind, tmdbId). movies/shows carry their own tmdb
