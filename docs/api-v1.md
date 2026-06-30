@@ -184,6 +184,25 @@ Apply the chosen match — Plex re-matches the item and refreshes its metadata. 
 
 ---
 
+## FIND (non-video indexer search)
+
+Raw Prowlarr search for content with no TMDB catalog + no arr on this stack (music, software,
+games, books). Search → release list → one-tap grab to SABnzbd. Companion to OMNI (which handles
+movies/TV via the TMDB spine).
+
+### `GET /v1/find?q={query}&scope={music|software|games|books}`
+`{ ok, degraded, scope, count, items: [{ grabId, title, size, grabs, indexer, ageDays?, category,
+protocol }] }`. Sorted by `grabs` (popularity). `grabId` is an opaque, single-use, short-lived
+(30 min) handle — the apikey-bearing downloadUrl is cached server-side and NEVER sent to the client
+(C5). Scopes map to Newznab categories: music=3000, software=4000, games=1000+4050, books=7000.
+
+### `POST /v1/find/grab`  body `{ grabId }`
+Grabs the release → SABnzbd `addurl` into a SAB category named for the scope (non-arr, so it isn't
+swept by Radarr/Sonarr). → `{ ok }`. `410` if the grabId expired (search again). The download then
+appears live in the QUEUE surface.
+
+---
+
 ## Deferred for v1 (not yet built)
 
 - OMNI **Files** lens (non-video Prowlarr categories) and the full TMDB-`/find` fuzzy-reconcile
