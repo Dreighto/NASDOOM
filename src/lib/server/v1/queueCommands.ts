@@ -25,7 +25,11 @@ async function sabCall(query: Record<string, string>): Promise<boolean> {
 	return status !== false; // SAB returns {status:true} on success, {status:false} on reject
 }
 
-export async function globalCommand(action: string, value?: number): Promise<CmdResult> {
+export async function globalCommand(
+	action: string,
+	value?: number,
+	unit?: 'percent' | 'mbps'
+): Promise<CmdResult> {
 	let ok: boolean;
 	switch (action) {
 		case 'pause':
@@ -34,10 +38,17 @@ export async function globalCommand(action: string, value?: number): Promise<Cmd
 		case 'resume':
 			ok = await sabCall({ mode: 'resume' });
 			break;
-		case 'speedcap':
-			// percent of line speed; 0 = unlimited
-			ok = await sabCall({ mode: 'config', name: 'speedlimit', value: `${value ?? 0}%` });
+		case 'speedcap': {
+			// 0 = unlimited (either unit). 'mbps' → absolute "NM"; default percent "N%".
+			// Absolute always throttles; percent needs a configured line speed in SAB.
+			const v = value ?? 0;
+			ok = await sabCall({
+				mode: 'config',
+				name: 'speedlimit',
+				value: unit === 'mbps' ? `${v}M` : `${v}%`
+			});
 			break;
+		}
 		default:
 			return { ok: false, action, error: 'unknown_global_action' };
 	}
