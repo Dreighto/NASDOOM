@@ -23,6 +23,8 @@ interface TitleCard {
 interface HeroCard extends TitleCard {
 	summary?: string;
 	backdrop?: string;
+	/** 'resume' = top of continue-watching; 'featured' = newest recently-added title */
+	state?: 'resume' | 'featured';
 }
 
 export interface HomeResponse {
@@ -45,18 +47,28 @@ const plexImg = (p: unknown): string | undefined => {
 
 function plexCard(m: unknown): TitleCard {
 	const type = str(get(m, 'type')) ?? 'unknown';
-	const isEp = type === 'episode';
-	const gp = str(get(m, 'grandparentTitle'));
+	const ownTitle = str(get(m, 'title')) ?? '';
+	const grandparent = str(get(m, 'grandparentTitle')); // episode → show
+	const parent = str(get(m, 'parentTitle')); // season → show
 	const year = n(get(m, 'year'));
+
+	let title = ownTitle;
+	let subtitle: string | undefined = year ? String(year) : undefined;
+	if (type === 'episode') {
+		title = grandparent ?? ownTitle;
+		subtitle = `S${str(get(m, 'parentIndex')) ?? '?'}·E${str(get(m, 'index')) ?? '?'} — ${ownTitle}`;
+	} else if (type === 'season') {
+		// 'Season 2' is the item's own title — surface the SHOW name instead
+		title = parent ?? ownTitle;
+		const idx = str(get(m, 'index'));
+		subtitle = idx ? `Season ${idx}` : ownTitle;
+	}
+
 	return {
 		ratingKey: str(get(m, 'ratingKey')),
 		type,
-		title: isEp ? (gp ?? str(get(m, 'title')) ?? '') : (str(get(m, 'title')) ?? ''),
-		subtitle: isEp
-			? `S${str(get(m, 'parentIndex')) ?? '?'}·E${str(get(m, 'index')) ?? '?'} — ${str(get(m, 'title')) ?? ''}`
-			: year
-				? String(year)
-				: undefined,
+		title,
+		subtitle,
 		year,
 		poster: plexImg(get(m, 'thumb'))
 	};
@@ -82,38 +94,47 @@ export async function getHome(): Promise<HomeResponse> {
 		getQueue()
 	]);
 
-	// ── recently added + hero ──
 	const recentOk = recent.status === 'fulfilled' && recent.value.ok;
 	const recentItems = recent.status === 'fulfilled' ? recent.value.items : [];
+	const onDeckItems = onDeck.status === 'fulfilled' ? onDeck.value.items : [];
+
+	// ── recently added ──
 	const recentCards = recentItems.map(plexCard);
-	const heroSrc = recentItems.find((m) => str(get(m, 'type')) === 'movie') ?? recentItems[0];
+
+	// ── continue watching ──
+	const onDeckOk = onDeck.status === 'fulfilled' && onDeck.value.ok;
+	const resumeProgress = (m: unknown): number | undefined => {
+		const dur = n(get(m, 'duration'));
+		const off = n(get(m, 'viewOffset'));
+		return dur && off != null ? Math.max(0, Math.min(1, off / dur)) : undefined;
+	};
+	const onDeckCards: TitleCard[] = onDeckItems.map((m) => ({
+		...plexCard(m),
+		progress: resumeProgress(m)
+	}));
+
+	// ── hero: a STATE PICK (spec) — top of continue-watching to resume, else the newest
+	// recently-added title to feature. Never a random poster.
+	const heroSrc =
+		onDeckItems[0] ?? recentItems.find((m) => str(get(m, 'type')) === 'movie') ?? recentItems[0];
+	const heroIsResume = onDeckItems.length > 0 && heroSrc === onDeckItems[0];
 	const hero: HeroCard | null = heroSrc
 		? {
 				...plexCard(heroSrc),
 				summary: str(get(heroSrc, 'summary')),
-				backdrop: plexImg(get(heroSrc, 'art'))
+				backdrop: plexImg(get(heroSrc, 'art')),
+				state: heroIsResume ? 'resume' : 'featured',
+				progress: heroIsResume ? resumeProgress(heroSrc) : undefined
 			}
 		: null;
-
-	// ── continue watching ──
-	const onDeckOk = onDeck.status === 'fulfilled' && onDeck.value.ok;
-	const onDeckCards: TitleCard[] = (onDeck.status === 'fulfilled' ? onDeck.value.items : []).map(
-		(m) => {
-			const dur = n(get(m, 'duration'));
-			const off = n(get(m, 'viewOffset'));
-			return {
-				...plexCard(m),
-				progress: dur && off != null ? Math.max(0, Math.min(1, off / dur)) : undefined
-			};
-		}
-	);
 
 	// ── pending requests ──
 	const reqOk = requests.status === 'fulfilled' && requests.value.ok;
 	let reqData: unknown = { count: 0, items: [] };
 	if (reqOk && requests.status === 'fulfilled') {
 		const j = requests.value.json;
-		const results = (get(j, 'results') as unknown[]) ?? [];
+		const raw = get(j, 'results');
+		const results = Array.isArray(raw) ? raw : []; // never trust an unexpected 200 shape
 		reqData = {
 			count: n(get(get(j, 'pageInfo'), 'results')) ?? results.length,
 			items: results.map((x) => ({
