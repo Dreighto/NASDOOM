@@ -156,6 +156,21 @@ Operator status + settings. `{ generatedAt, health: <GET /v1/health body>, secti
 
 ---
 
+## TITLE
+
+### `GET /v1/title/{movie|tv}/{tmdbId}`
+
+Rich metadata for the tap-a-poster detail view. `{ key, kind, tmdbId, title, year?, tagline?,
+overview?, poster?, backdrop?, genres: string[], runtimeText?, rating?, status?, releaseDate?,
+seasons?, episodes?, cast: [{name, character?, profile?}], leadCredit?, trailerKey?,
+ids: {tmdb, imdb?, tvdb?}, presence: {inLibrary, managed}, plexRatingKey? }`.
+
+- `poster`/`backdrop`/`cast.profile` are absolute TMDB CDN URLs. `trailerKey` is a YouTube key.
+- `runtimeText` is "2h 35m" (movie) or "3 seasons · 19 episodes" (tv). `leadCredit` = director / creator.
+- `presence.managed` is an authoritative arr check (not just Jellyseerr mediaInfo). 404 if unknown.
+
+---
+
 ## Deferred for v1 (not yet built)
 
 - OMNI **Files** lens (non-video Prowlarr categories) and the full TMDB-`/find` fuzzy-reconcile
