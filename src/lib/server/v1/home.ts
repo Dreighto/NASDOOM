@@ -164,8 +164,34 @@ export async function getHome(): Promise<HomeResponse> {
 		return t ? { kind: 'tv', tmdbId: t } : undefined;
 	};
 
+	// ── clean TMDB posters (operator's choice) for the recently-added PORTRAIT shelf: Plex's
+	// selected art can be overlay-badged; TMDB posters are clean + consistent with Search/Requests.
+	// (continue-watching stays on Plex thumbs — those landscape cards want the still, not a poster.)
+	const recentTargets = new Map<string, DetailTarget>();
+	for (const m of recentItems) {
+		const d = detailOf(m);
+		if (d) recentTargets.set(`${d.kind}:${d.tmdbId}`, d);
+	}
+	const tmdbPoster = new Map<string, string>();
+	await Promise.all(
+		[...recentTargets.values()].map(async (d) => {
+			const r = await callUpstream('jellyseerr', `/api/v1/${d.kind}/${d.tmdbId}`);
+			const pp = r.ok ? str(get(r.json, 'posterPath')) : undefined;
+			if (pp) tmdbPoster.set(`${d.kind}:${d.tmdbId}`, `https://image.tmdb.org/t/p/w500${pp}`);
+		})
+	);
+	const cleanPoster = (m: unknown): string | undefined => {
+		const d = detailOf(m);
+		const t = d ? tmdbPoster.get(`${d.kind}:${d.tmdbId}`) : undefined;
+		return t ?? plexImg(get(m, 'thumb')); // TMDB poster, else fall back to the Plex thumb
+	};
+
 	// ── recently added ──
-	const recentCards = recentItems.map((m) => ({ ...plexCard(m), detail: detailOf(m) }));
+	const recentCards = recentItems.map((m) => ({
+		...plexCard(m),
+		detail: detailOf(m),
+		poster: cleanPoster(m)
+	}));
 
 	// ── continue watching ──
 	const onDeckOk = onDeck.status === 'fulfilled' && onDeck.value.ok;
