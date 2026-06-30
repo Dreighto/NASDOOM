@@ -10,6 +10,12 @@ import { getQueue } from './queue';
 import { section, sectionFrom } from './envelope';
 import type { Section } from './types';
 
+/** The detail target for tapping a card — a movie/show tmdb id (episodes/seasons resolve to their show). */
+interface DetailTarget {
+	kind: 'movie' | 'tv';
+	tmdbId: number;
+}
+
 interface TitleCard {
 	ratingKey?: string;
 	type: string;
@@ -18,6 +24,7 @@ interface TitleCard {
 	year?: number;
 	poster?: string;
 	progress?: number; // 0..1 (continue-watching)
+	detail?: DetailTarget; // present → poster is tappable into the detail view
 }
 
 interface HeroCard extends TitleCard {
@@ -84,10 +91,40 @@ async function plexMeta(
 	return { ok: true, items: Array.isArray(md) ? md : [] };
 }
 
+/** pull the tmdb id out of a Plex item's external Guid array (needs includeGuids=1). */
+function tmdbFromGuids(item: unknown): number | undefined {
+	const guids = get(item, 'Guid');
+	if (!Array.isArray(guids)) return undefined;
+	for (const g of guids) {
+		const id = str(get(g, 'id'));
+		if (id?.startsWith('tmdb://')) return n(id.slice(7));
+	}
+	return undefined;
+}
+
+/** for a season/episode, the ratingKey of its parent SHOW (whose tmdb id the detail keys on). */
+function showRatingKey(item: unknown): string | undefined {
+	const type = str(get(item, 'type'));
+	if (type === 'episode') return str(get(item, 'grandparentRatingKey'));
+	if (type === 'season') return str(get(item, 'parentRatingKey'));
+	return undefined;
+}
+
+/** resolve a show's tmdb id from its ratingKey (one fetch, cached by the caller). */
+async function resolveShowTmdb(ratingKey: string): Promise<number | undefined> {
+	const r = await callUpstream('plex', `/library/metadata/${ratingKey}`, {
+		query: { includeGuids: '1' },
+		accept: 'application/json'
+	});
+	if (!r.ok) return undefined;
+	const md = get(get(r.json, 'MediaContainer'), 'Metadata');
+	return tmdbFromGuids(Array.isArray(md) ? md[0] : undefined);
+}
+
 export async function getHome(): Promise<HomeResponse> {
 	const [recent, onDeck, requests, queue] = await Promise.allSettled([
-		plexMeta('/library/recentlyAdded', { 'X-Plex-Container-Size': '18' }),
-		plexMeta('/library/onDeck', { 'X-Plex-Container-Size': '12' }),
+		plexMeta('/library/recentlyAdded', { 'X-Plex-Container-Size': '18', includeGuids: '1' }),
+		plexMeta('/library/onDeck', { 'X-Plex-Container-Size': '12', includeGuids: '1' }),
 		callUpstream('jellyseerr', '/api/v1/request', {
 			query: { filter: 'pending', take: '12', sort: 'added' }
 		}),
@@ -98,8 +135,37 @@ export async function getHome(): Promise<HomeResponse> {
 	const recentItems = recent.status === 'fulfilled' ? recent.value.items : [];
 	const onDeckItems = onDeck.status === 'fulfilled' ? onDeck.value.items : [];
 
+	// ── detail targets: resolve each card to (kind, tmdbId). movies/shows carry their own tmdb
+	// guid inline; episodes/seasons resolve to their parent SHOW (one fetch per unique show). ──
+	const showRKs = new Set<string>();
+	for (const m of [...recentItems, ...onDeckItems]) {
+		const srk = showRatingKey(m);
+		if (srk) showRKs.add(srk);
+	}
+	const showTmdb = new Map<string, number>();
+	await Promise.all(
+		[...showRKs].map(async (rk) => {
+			const t = await resolveShowTmdb(rk);
+			if (t) showTmdb.set(rk, t);
+		})
+	);
+	const detailOf = (m: unknown): DetailTarget | undefined => {
+		const type = str(get(m, 'type'));
+		if (type === 'movie') {
+			const t = tmdbFromGuids(m);
+			return t ? { kind: 'movie', tmdbId: t } : undefined;
+		}
+		if (type === 'show') {
+			const t = tmdbFromGuids(m);
+			return t ? { kind: 'tv', tmdbId: t } : undefined;
+		}
+		const srk = showRatingKey(m);
+		const t = srk ? showTmdb.get(srk) : undefined;
+		return t ? { kind: 'tv', tmdbId: t } : undefined;
+	};
+
 	// ── recently added ──
-	const recentCards = recentItems.map(plexCard);
+	const recentCards = recentItems.map((m) => ({ ...plexCard(m), detail: detailOf(m) }));
 
 	// ── continue watching ──
 	const onDeckOk = onDeck.status === 'fulfilled' && onDeck.value.ok;
@@ -110,7 +176,8 @@ export async function getHome(): Promise<HomeResponse> {
 	};
 	const onDeckCards: TitleCard[] = onDeckItems.map((m) => ({
 		...plexCard(m),
-		progress: resumeProgress(m)
+		progress: resumeProgress(m),
+		detail: detailOf(m)
 	}));
 
 	// ── hero: a STATE PICK (spec) — top of continue-watching to resume, else the newest
@@ -128,7 +195,8 @@ export async function getHome(): Promise<HomeResponse> {
 				summary: str(get(heroSrc, 'summary')),
 				backdrop: plexImg(get(heroSrc, 'art')),
 				state: heroIsResume ? 'resume' : 'featured',
-				progress: heroIsResume ? resumeProgress(heroSrc) : undefined
+				progress: heroIsResume ? resumeProgress(heroSrc) : undefined,
+				detail: detailOf(heroSrc)
 			}
 		: null;
 
