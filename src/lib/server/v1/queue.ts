@@ -1,0 +1,202 @@
+// NASDOOM BFF — unified QUEUE aggregation.
+//
+// Two lanes, joined on downloadId (00-backend-blueprint C2):
+//   - download : SABnzbd (NZBGet dormant — empty URL)
+//   - arr-import: Sonarr/Radarr trackedDownloadState
+//
+// An arr-managed grab appears in BOTH SAB and the arr queue while downloading; once SAB
+// finishes, it leaves SAB and the arr imports it. We merge on downloadId so the app shows
+// ONE item per download, reflecting its current stage. Manual grabs (music/software) are
+// SAB-only. Usenet-only — no torrents, no per-item speed cap (C1/C3).
+
+import { callUpstream } from './upstream';
+import type { QueueItem, QueueStatus, ServiceId } from './types';
+
+export interface QueueGlobal {
+	speedBytesPerSec: number;
+	paused: boolean;
+	/** SAB global speed cap as a percent (0 = unlimited), or null if unknown */
+	speedLimitPercent: number | null;
+	downloading: number;
+	totalBytesRemaining: number;
+}
+
+export interface QueueResponse {
+	generatedAt: string;
+	items: QueueItem[];
+	global: QueueGlobal;
+	/** per-lane reachability so the UI can degrade honestly (C7) */
+	lanes: { id: ServiceId; ok: boolean }[];
+}
+
+// ── helpers ──────────────────────────────────────────────────────────────
+const num = (v: unknown): number => {
+	const n = typeof v === 'number' ? v : parseFloat(String(v ?? ''));
+	return Number.isFinite(n) ? n : 0;
+};
+/** "1:03:21" / "00:03:21" / "21" → seconds */
+const hmsToSec = (v: unknown): number | null => {
+	const s = String(v ?? '').trim();
+	if (!s || s === '0:00:00') return s === '0:00:00' ? 0 : null;
+	const parts = s.split(':').map((p) => parseInt(p, 10));
+	if (parts.some((p) => Number.isNaN(p))) return null;
+	return parts.reduce((acc, p) => acc * 60 + p, 0);
+};
+const get = (o: unknown, k: string): unknown =>
+	o && typeof o === 'object' ? (o as Record<string, unknown>)[k] : undefined;
+
+function mapSabStatus(s: string): QueueStatus {
+	switch ((s || '').toLowerCase()) {
+		case 'downloading':
+			return 'downloading';
+		case 'paused':
+			return 'paused';
+		case 'queued':
+		case 'grabbing':
+		case 'fetching':
+			return 'queued';
+		case 'checking':
+		case 'verifying':
+		case 'repairing':
+		case 'extracting':
+		case 'moving':
+			return 'importing';
+		case 'completed':
+			return 'completed';
+		case 'failed':
+			return 'failed';
+		default:
+			return 'downloading';
+	}
+}
+
+function mapArr(state: string, status: string): { st: QueueStatus; importing: boolean } {
+	const s = (state || '').toLowerCase();
+	if (s.includes('import')) return { st: 'importing', importing: true }; // importPending / importing
+	if (s === 'imported') return { st: 'completed', importing: true };
+	if (s.includes('fail')) return { st: 'failed', importing: false };
+	if (s === 'downloading') return { st: 'downloading', importing: false };
+	// fall back to the record's status field
+	const q = (status || '').toLowerCase();
+	if (q === 'completed') return { st: 'completed', importing: true };
+	if (q === 'paused') return { st: 'paused', importing: false };
+	if (q === 'queued') return { st: 'queued', importing: false };
+	return { st: 'downloading', importing: false };
+}
+
+// ── lane fetchers ────────────────────────────────────────────────────────
+async function sabLane(): Promise<{
+	items: QueueItem[];
+	global: Partial<QueueGlobal>;
+	ok: boolean;
+}> {
+	const r = await callUpstream('sabnzbd', '/api', { query: { mode: 'queue', output: 'json' } });
+	if (!r.ok || !r.json) return { items: [], global: {}, ok: false };
+	const q = get(r.json, 'queue') ?? {};
+	const slots = (get(q, 'slots') as unknown[]) ?? [];
+	const items: QueueItem[] = slots.map((raw) => {
+		const mb = num(get(raw, 'mb'));
+		const mbleft = num(get(raw, 'mbleft'));
+		const id = String(get(raw, 'nzo_id') ?? '');
+		return {
+			id,
+			downloadId: id,
+			source: 'sab',
+			title: String(get(raw, 'filename') ?? ''),
+			status: mapSabStatus(String(get(raw, 'status') ?? '')),
+			progress: Math.max(0, Math.min(1, num(get(raw, 'percentage')) / 100)),
+			sizeBytes: Math.round(mb * 1e6),
+			bytesRemaining: Math.round(mbleft * 1e6),
+			etaSeconds: hmsToSec(get(raw, 'timeleft')),
+			priority: null,
+			canSpeedCap: false
+		};
+	});
+	return {
+		items,
+		global: {
+			speedBytesPerSec: Math.round(num(get(q, 'kbpersec')) * 1000),
+			paused: Boolean(get(q, 'paused')),
+			speedLimitPercent: num(get(q, 'speedlimit')) || 0
+		},
+		ok: true
+	};
+}
+
+async function arrLane(service: 'sonarr' | 'radarr'): Promise<{ items: QueueItem[]; ok: boolean }> {
+	const r = await callUpstream(service, '/api/v3/queue', { query: { pageSize: '100' } });
+	if (!r.ok || !r.json) return { items: [], ok: false };
+	const records = (get(r.json, 'records') as unknown[]) ?? [];
+	const items: QueueItem[] = records.map((rec) => {
+		const size = num(get(rec, 'size'));
+		const sizeleft = num(get(rec, 'sizeleft'));
+		const { st, importing } = mapArr(
+			String(get(rec, 'trackedDownloadState') ?? ''),
+			String(get(rec, 'status') ?? '')
+		);
+		const did = String(get(rec, 'downloadId') ?? '').toLowerCase();
+		return {
+			id: `${service}:${get(rec, 'id')}`,
+			downloadId: did || undefined,
+			source: importing ? 'arr-import' : 'sab',
+			title: String(get(rec, 'title') ?? ''),
+			status: st,
+			progress:
+				size > 0 ? Math.max(0, Math.min(1, (size - sizeleft) / size)) : st === 'completed' ? 1 : 0,
+			sizeBytes: size,
+			bytesRemaining: sizeleft,
+			etaSeconds: hmsToSec(get(rec, 'timeleft')),
+			priority: null,
+			canSpeedCap: false
+		};
+	});
+	return { items, ok: true };
+}
+
+// ── aggregate + merge ──────────────────────────────────────────────────────
+export async function getQueue(): Promise<QueueResponse> {
+	const [sab, sonarr, radarr] = await Promise.all([
+		sabLane(),
+		arrLane('sonarr'),
+		arrLane('radarr')
+	]);
+
+	// key by normalized downloadId; SAB first, then arr enriches/replaces
+	const byId = new Map<string, QueueItem>();
+	for (const it of sab.items) byId.set((it.downloadId ?? it.id).toLowerCase(), it);
+
+	for (const it of [...sonarr.items, ...radarr.items]) {
+		const key = (it.downloadId ?? it.id).toLowerCase();
+		const existing = it.downloadId ? byId.get(key) : undefined;
+		if (existing) {
+			if (it.source === 'arr-import') {
+				byId.set(key, it); // SAB done → show the import stage
+			} else {
+				existing.title = it.title || existing.title; // still downloading → keep SAB live, nicer title
+			}
+		} else {
+			byId.set(key, it);
+		}
+	}
+
+	const items = [...byId.values()];
+	const downloading = items.filter((i) => i.status === 'downloading').length;
+	const totalBytesRemaining = items.reduce((a, i) => a + (i.bytesRemaining ?? 0), 0);
+
+	return {
+		generatedAt: new Date().toISOString(),
+		items,
+		global: {
+			speedBytesPerSec: sab.global.speedBytesPerSec ?? 0,
+			paused: sab.global.paused ?? false,
+			speedLimitPercent: sab.global.speedLimitPercent ?? null,
+			downloading,
+			totalBytesRemaining
+		},
+		lanes: [
+			{ id: 'sabnzbd', ok: sab.ok },
+			{ id: 'sonarr', ok: sonarr.ok },
+			{ id: 'radarr', ok: radarr.ok }
+		]
+	};
+}
