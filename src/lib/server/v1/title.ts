@@ -115,10 +115,17 @@ export async function getTitle(kind: 'movie' | 'tv', tmdbId: number): Promise<Ti
 		managed = ex.ok && Array.isArray(ex.json) && ex.json.length > 0;
 	}
 
-	// Jellyseerr's iOSPlexUrl omits metadataType, which the Plex iOS app NEEDS to navigate —
-	// without it the link opens Plex's home instead of the item. 1 = movie, 2 = show.
+	// Build the Plex iOS deep link in the exact documented form: RAW (unencoded) slashes in
+	// metadataKey, plus metadataType, in the order metadataKey→metadataType→server. Jellyseerr's
+	// iOSPlexUrl uses %2F-encoded slashes and omits metadataType, which makes the app fall back to
+	// its home screen. We reuse its server id and rebuild the rest.
 	const iosPlex = str(get(mediaInfo, 'iOSPlexUrl'));
-	const plexDeepLink = iosPlex ? `${iosPlex}&metadataType=${kind === 'movie' ? 1 : 2}` : undefined;
+	const machineId = iosPlex?.match(/server=([a-f0-9]+)/i)?.[1];
+	const plexRK = str(get(mediaInfo, 'ratingKey'));
+	const plexDeepLink =
+		machineId && plexRK
+			? `plex://preplay/?metadataKey=/library/metadata/${plexRK}&metadataType=${kind === 'movie' ? 1 : 2}&server=${machineId}`
+			: undefined;
 
 	return {
 		key: `tmdb:${kind}:${tmdbId}`,
