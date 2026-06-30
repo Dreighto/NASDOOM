@@ -172,6 +172,18 @@ ids: {tmdb, imdb?, tvdb?}, presence: {inLibrary, managed}, plexRatingKey? }`.
 
 ---
 
+## MATCH (Fix Match)
+
+### `GET /v1/match/{ratingKey}?query={text}`
+Candidate matches for a Plex library item (what Plex's "Fix Match" offers). `{ ratingKey,
+candidates: [{ guid, name, year?, summary?, thumb? }] }`. Optional `query` does a typed title
+search. ratingKey must be numeric. `guid` is the Plex match guid (`plex://...`).
+
+### `POST /v1/match/{ratingKey}`  body `{ guid, name }`
+Apply the chosen match — Plex re-matches the item and refreshes its metadata. → `{ ok, ratingKey }`.
+
+---
+
 ## Deferred for v1 (not yet built)
 
 - OMNI **Files** lens (non-video Prowlarr categories) and the full TMDB-`/find` fuzzy-reconcile
