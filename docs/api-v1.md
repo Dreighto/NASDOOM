@@ -1,0 +1,166 @@
+# NASDOOM BFF — v1 API (as-built)
+
+The authoritative contract for the iOS app. This documents what the backend **actually
+returns**, captured from the live endpoints and verified by the per-surface verification
+workflows. Where this differs from the older `design/api-contract.md` (written before the
+build), **this file wins** — that doc is design rationale; this is reality.
+
+- **Base URL:** `https://room.taila28611.ts.net:8479` (Tailscale serve → SvelteKit BFF on `room`)
+- **Auth:** none at the BFF edge (tailnet-private). The BFF injects every upstream's
+  credentials server-side; the app never holds a Plex token, arr key, or indexer key.
+- **All timestamps:** ISO-8601 (`generatedAt` on every aggregate).
+
+## Conventions
+
+### Degradation `Section<T>`
+
+Aggregate surfaces return a whole-200 with independently-degrading sections:
+
+```jsonc
+{ "id": "continue-watching", "status": "ok" | "degraded" | "error", "data": T | null, "error?": { "code", "message" } }
+```
+
+A single dead upstream sets its section to `error`/`degraded`; it never 502s the whole call.
+`degraded` = partial (e.g. one of two arrs down).
+
+### Error envelope
+
+Whole-request faults only: `{ "error": { "code", "message", "detail?" } }` with a 4xx/5xx.
+
+### Images
+
+- **Plex** posters/art → relative path under `/v1/img/plex/...`; the app prepends the base URL.
+  Optional `?w=<px>` resizes via Plex's transcoder. Token injected server-side.
+- **TMDB** posters (OMNI/REQUESTS) → absolute `https://image.tmdb.org/...` URLs (public CDN).
+
+### Canonical title key
+
+`tmdb:{movie|tv}:{id}`, or `tvdb:tv:{id}` fallback when a series has no TMDB id.
+
+---
+
+## HEALTH
+
+### `GET /v1/health`
+
+Service rollup. `{ generatedAt, services: ServiceHealth[], summary }`.
+
+- `ServiceHealth`: `{ id, configured: bool, reachable: bool, ms: number|null, detail?: string, error?: string }`
+- `summary`: `{ total, reachable, down, notConfigured }`
+- 8 services: plex, sonarr, radarr, prowlarr, sabnzbd, nzbget _(dormant, not configured)_, tautulli, jellyseerr.
+
+---
+
+## QUEUE
+
+### `GET /v1/queue`
+
+Unified download/import queue. `{ generatedAt, items: QueueItem[], global, lanes }`.
+
+- `QueueItem`: `{ id, source: 'sab'|'arr-import', status, title, progress: 0..1, bytesRemaining, etaSeconds, canSpeedCap: false }` (Usenet-only; SAB nzo_id or `service:recordId`).
+- `global`: `{ speedBytesPerSec, paused, speedLimitPercent, downloading, totalBytesRemaining }`
+- `lanes`: `[{ id: 'sabnzbd'|'sonarr'|'radarr', ok: bool }]`
+
+### `GET /v1/queue/stream` (SSE)
+
+Live frames. `event: hello` on connect, then `event: queue` every ~1.5s carrying the full
+`GET /v1/queue` body; `:keepalive` comments. One shared server poller fans out to all clients.
+
+### `POST /v1/queue/command` — global
+
+Body `{ action: 'pause'|'resume'|'speedcap', value?: number, unit?: 'percent'|'mbps' }`.
+`speedcap` value 0 = unlimited. → `{ ok, action, target: 'global', error? }` (422 on upstream reject).
+
+### `POST /v1/queue/{id}/command` — per item
+
+Body `{ action: 'pause'|'resume'|'cancel'|'priority', value?: number }`. Stage-aware: SAB
+items take all four; `arr-import` items take `cancel` only (others → 422 `unsupported_on_import_lane`).
+
+---
+
+## HOME
+
+### `GET /v1/home`
+
+Front-door dashboard. `{ generatedAt, hero, sections: Section[] }`.
+
+- `hero`: `{ ratingKey, kind, title, subtitle?, year?, poster?, summary?, backdrop?, state: 'resume'|'featured', progress? }` — a state pick (top of continue-watching, else newest recently-added).
+- Sections (in order): `live-activity` (queue summary), `continue-watching` (`TitleCard[]` with `progress`), `pending-requests` (`{ count, items }`), `recently-added` (`TitleCard[]`).
+- `TitleCard`: `{ ratingKey?, type, title, subtitle?, year?, poster?, progress? }`. Poster = `/v1/img/plex/...`.
+
+### `GET /v1/img/plex/{path}?w={px}`
+
+Image proxy. **Allowlisted** to `library/metadata/{id}/{thumb|art|poster|banner|composite}` only —
+any other path → 400 (prevents the token from reaching the rest of the Plex API). Returns the
+image bytes (24h cache) or 502.
+
+---
+
+## OMNI
+
+### `GET /v1/omni?q={query}`
+
+Unified cross-source search. `{ generatedAt, query, titles: OmniTitle[], sources }`.
+
+- `OmniTitle`: `{ key, kind: 'movie'|'tv', title, year?, overview?, poster?, ids: {tmdb?,tvdb?,imdb?}, presence: { inLibrary, managed, acquirable: bool|null }, badge: 'in_library'|'managed'|'discover', plex?: {ratingKey}, radarr?: {id,hasFile,qualityProfileId}, sonarr?: {id,tvdbId?}, score }`
+- `acquirable` is `null` in the list (resolved lazily via `/releases`). The client filters this
+  one set into the Library / Films / TV lenses by `presence` + `kind`.
+- `sources`: `[{ id: 'jellyseerr'|'radarr'|'sonarr', ok }]`.
+
+### `GET /v1/omni/releases?q={title}&kind={movie|tv}&imdb={tt..}&tvdb={n}&key={...}`
+
+Resolves `acquirable` for one title via Prowlarr. `{ ok, degraded, key?, count, releases: Release[] }`.
+
+- `Release`: `{ title, size, grabs, indexer, indexerId, guid, protocol, categories: number[], quality?, matchedBy: 'imdb'|'tvdb'|'fuzzy' }`. The apikey-bearing downloadUrl never leaves the
+  server; the grab handle is `{guid, indexerId}`. `degraded:true` on Prowlarr timeout (4s budget).
+
+### `POST /v1/omni/add`
+
+Body `{ kind, tmdbId?|tvdbId?, qualityProfileId?, rootFolderPath?, monitored?, searchNow? }`.
+`searchNow` triggers a download **only** on explicit `true`. → `{ ok, key, managed, arrId, searchTriggered }`.
+
+- `409 already_managed` (with the existing `arrId`) if the title is already in the arr.
+- Missing id → 400. For a requested (friend) title, approve via REQUESTS instead.
+
+---
+
+## REQUESTS
+
+### `GET /v1/requests?filter={all|pending|approved|...}&take={n}`
+
+Friend-request concierge. `{ generatedAt, counts, requests: RequestItem[] }`.
+
+- `RequestItem`: `{ id, requestedBy, kind, tmdbId, title, year?, poster?, state, stateLabel, source: 'auto'|'manual', progress?, plexUrl?, since? }`
+- `state` / `stateLabel`: `needs_approval`→"Needs your approval", `awaiting_release`→"Not out yet — grabs on release", `downloading`→"On its way", `processing`→"Being set up", `partial`→"Partly available", `available`→"Ready to watch", `declined`→"Declined".
+- `counts`: Jellyseerr's `{ total, movie, tv, pending, approved, declined, processing, available }`.
+
+### `POST /v1/requests/{id}/{approve|decline}`
+
+→ `{ ok, id, status }` (Jellyseerr request status). Bad id/action → 400; unreachable → 502.
+
+---
+
+## CONTROL
+
+### `GET /v1/control`
+
+Operator status + settings. `{ generatedAt, health: <GET /v1/health body>, sections: Section[] }`.
+
+- `profiles` `{ radarr, sonarr }`, each `{ profiles: [{id,name}], rootFolders: [{path,freeBytes,accessible}] }`. Status `degraded` if exactly one arr is down.
+- `storage` `Pool[]` = `{ freeBytes, totalBytes, percentFull, paths: string[] }` — sourced from arr
+  `/diskspace` (so it has a denominator), media roots only, collapsed to one mergerfs pool.
+- `friends` `[{ id, name, requestCount, defaultProfileId: number|null }]` — Jellyseerr requesters.
+  (`defaultProfileId` is the firm per-friend control; BFF-managed value lands with the friend-edit UI.)
+
+---
+
+## Deferred for v1 (not yet built)
+
+- OMNI **Files** lens (non-video Prowlarr categories) and the full TMDB-`/find` fuzzy-reconcile
+  (current `matchedBy:'fuzzy'` is a word-boundary name match; id-match covers ~97%).
+- Per-friend quality-profile **write** + a BFF friends/users table (CONTROL exposes the read shape).
+- APNs registration, in-app player (handoff/cast only), file-collaboration surfaces, NZBGet (dormant),
+  Tdarr/transcode lane, Plex Watchlist action.
+
+> Deploy: edit `src/` → `npm run build` → `sudo systemctl restart nasdoom`. Source on branch
+> `feat/bff-v1-skeleton`.
