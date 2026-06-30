@@ -16,5 +16,8 @@ export const POST: RequestHandler = async ({ params }) => {
 		return jsonError('bad_action', "action must be 'approve' or 'decline'", 400);
 	}
 	const result = await actOnRequest(id, params.action);
-	return json(result, { status: result.ok ? 200 : (result.status ?? 502) });
+	// guard against status 0 (transport failure) — `?? 502` would not catch it and json()
+	// would throw RangeError on an out-of-range Response status
+	const httpStatus = result.ok ? 200 : result.status && result.status >= 400 ? result.status : 502;
+	return json(result, { status: httpStatus });
 };

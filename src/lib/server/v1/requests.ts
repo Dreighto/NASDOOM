@@ -30,6 +30,7 @@ const tmdbPoster = (p: unknown): string | undefined => {
 
 type ReqState =
 	| 'needs_approval'
+	| 'awaiting_release'
 	| 'downloading'
 	| 'processing'
 	| 'partial'
@@ -46,6 +47,7 @@ export interface RequestItem {
 	poster?: string;
 	state: ReqState;
 	stateLabel: string;
+	source: 'auto' | 'manual'; // D2a: where the request came in (watchlist/bot vs operator/friend)
 	progress?: number; // 0..1 while downloading
 	plexUrl?: string;
 	since?: string;
@@ -61,19 +63,23 @@ export interface RequestsResponse {
 // media.status 1=UNKNOWN 2=PENDING 3=PROCESSING 4=PARTIALLY_AVAILABLE 5=AVAILABLE
 function deriveState(
 	reqStatus: number | undefined,
-	mediaStatus: number | undefined
+	mediaStatus: number | undefined,
+	releaseInFuture: boolean
 ): { state: ReqState; label: string } {
 	if (reqStatus === 1) return { state: 'needs_approval', label: 'Needs your approval' };
 	if (reqStatus === 3) return { state: 'declined', label: 'Declined' };
 	if (mediaStatus === 5) return { state: 'available', label: 'Ready to watch' };
 	if (mediaStatus === 4) return { state: 'partial', label: 'Partly available' };
+	// approved but not yet available — split the two flagship concierge cases (D2a): a title
+	// that isn't out yet auto-grabs on release; otherwise it's actively being fetched.
+	if (releaseInFuture)
+		return { state: 'awaiting_release', label: 'Not out yet — grabs on release' };
 	if (mediaStatus === 3) return { state: 'downloading', label: 'On its way' };
 	return { state: 'processing', label: 'Being set up' };
 }
 
-// media.downloadStatus is an array of in-flight downloads; derive a coarse progress from sizes
-function downloadProgress(media: unknown): number | undefined {
-	const ds = get(media, 'downloadStatus');
+// downloadStatus is an array of in-flight downloads (4k-aware field passed in); coarse progress
+function downloadProgress(ds: unknown): number | undefined {
 	if (!Array.isArray(ds) || !ds.length) return undefined;
 	let size = 0;
 	let left = 0;
@@ -88,13 +94,15 @@ function downloadProgress(media: unknown): number | undefined {
 async function enrich(
 	kind: 'movie' | 'tv',
 	tmdbId: number
-): Promise<{ title: string; year?: number; poster?: string }> {
+): Promise<{ title: string; year?: number; poster?: string; releaseDate?: string }> {
 	const r = await callUpstream('jellyseerr', `/api/v1/${kind}/${tmdbId}`);
 	if (!r.ok) return { title: `#${tmdbId}` };
+	const releaseDate = str(get(r.json, 'releaseDate')) ?? str(get(r.json, 'firstAirDate'));
 	return {
 		title: str(get(r.json, 'title')) ?? str(get(r.json, 'name')) ?? `#${tmdbId}`,
-		year: yearOf(get(r.json, 'releaseDate')) ?? yearOf(get(r.json, 'firstAirDate')),
-		poster: tmdbPoster(get(r.json, 'posterPath'))
+		year: yearOf(releaseDate),
+		poster: tmdbPoster(get(r.json, 'posterPath')),
+		releaseDate
 	};
 }
 
@@ -122,30 +130,40 @@ export async function getRequests(opts: {
 		listR.status === 'fulfilled' && listR.value.ok ? get(listR.value.json, 'results') : undefined;
 	if (!Array.isArray(results)) return { generatedAt, counts, requests: [] };
 
+	const today = new Date().toISOString().slice(0, 10);
+
 	const requests = await Promise.all(
-		results.map(async (x): Promise<RequestItem | null> => {
+		results.map(async (x): Promise<RequestItem> => {
 			const media = get(x, 'media');
+			const is4k = get(x, 'is4k') === true; // read the 4k track when the request is for 4k
 			const tmdbId = num(get(media, 'tmdbId'));
-			if (!tmdbId) return null;
 			const kind: 'movie' | 'tv' = str(get(media, 'mediaType')) === 'tv' ? 'tv' : 'movie';
-			const meta = await enrich(kind, tmdbId);
-			const { state, label } = deriveState(num(get(x, 'status')), num(get(media, 'status')));
+			const meta = tmdbId ? await enrich(kind, tmdbId) : { title: 'Unknown title' };
+
+			const mediaStatus = num(get(media, is4k ? 'status4k' : 'status'));
+			const releaseInFuture = !!meta.releaseDate && meta.releaseDate.slice(0, 10) > today;
+			const { state, label } = deriveState(num(get(x, 'status')), mediaStatus, releaseInFuture);
+
 			return {
 				id: num(get(x, 'id')) ?? 0,
 				requestedBy: str(get(get(x, 'requestedBy'), 'displayName')) ?? 'Someone',
 				kind,
-				tmdbId,
+				tmdbId: tmdbId ?? 0,
 				...meta,
 				state,
 				stateLabel: label,
-				progress: state === 'downloading' ? downloadProgress(media) : undefined,
-				plexUrl: str(get(media, 'mediaUrl')) ?? undefined,
+				source: get(x, 'isAutoRequest') === true ? 'auto' : 'manual',
+				progress:
+					state === 'downloading'
+						? downloadProgress(get(media, is4k ? 'downloadStatus4k' : 'downloadStatus'))
+						: undefined,
+				plexUrl: str(get(media, is4k ? 'mediaUrl4k' : 'mediaUrl')) ?? undefined,
 				since: str(get(x, 'createdAt'))
 			};
 		})
 	);
 
-	return { generatedAt, counts, requests: requests.filter((r): r is RequestItem => r !== null) };
+	return { generatedAt, counts, requests };
 }
 
 // ── actions ──────────────────────────────────────────────────────────────────
