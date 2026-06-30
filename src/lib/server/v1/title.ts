@@ -115,11 +115,17 @@ export async function getTitle(kind: 'movie' | 'tv', tmdbId: number): Promise<Ti
 		managed = ex.ok && Array.isArray(ex.json) && ex.json.length > 0;
 	}
 
-	// NOTE: the plex:// item deep link does NOT navigate on current Plex iOS builds — it opens the
-	// app's home screen regardless of form (confirmed across %2F-encoded, raw-slash, and
-	// +metadataType variants). So "Open in Plex" uses the app.plex.tv web link instead, which
-	// reliably lands on the specific title. Revisit plex:// if Plex restores item deep-linking.
-	const plexWeb = str(get(mediaInfo, 'mediaUrl'));
+	// "Open in Plex" → native app deep link. It opens the Plex iOS app (which reaches the server
+	// on the tailnet); on current Plex builds it lands on the app's home rather than the exact item
+	// (item deep-linking is unsupported), but it beats the app.plex.tv web link, which depends on
+	// the right browser account login and can't reach a tailnet-only server from Plex's cloud.
+	const iosPlex = str(get(mediaInfo, 'iOSPlexUrl'));
+	const machineId = iosPlex?.match(/server=([a-f0-9]+)/i)?.[1];
+	const plexRK = str(get(mediaInfo, 'ratingKey'));
+	const plexDeepLink =
+		machineId && plexRK
+			? `plex://preplay/?metadataKey=/library/metadata/${plexRK}&metadataType=${kind === 'movie' ? 1 : 2}&server=${machineId}`
+			: undefined;
 
 	return {
 		key: `tmdb:${kind}:${tmdbId}`,
@@ -153,8 +159,8 @@ export async function getTitle(kind: 'movie' | 'tv', tmdbId: number): Promise<Ti
 		ids: { tmdb: tmdbId, imdb, tvdb },
 		presence: { inLibrary: mediaStatus === 4 || mediaStatus === 5, managed },
 		plexRatingKey: str(get(mediaInfo, 'ratingKey')),
-		// app.plex.tv web link — opens the specific title (the plex:// deep link doesn't navigate)
-		plexUrl: plexWeb,
-		plexWebUrl: plexWeb
+		// native app deep link (opens Plex on the tailnet); web link kept only as a fallback
+		plexUrl: plexDeepLink,
+		plexWebUrl: str(get(mediaInfo, 'mediaUrl'))
 	};
 }
