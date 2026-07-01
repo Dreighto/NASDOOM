@@ -203,6 +203,21 @@ appears live in the QUEUE surface.
 
 ---
 
+## SHARE (friends portal management)
+
+Manage the Filebrowser share portal (files.logueos.xyz) from the app, via a dedicated `nasdoom`
+Filebrowser service-admin (creds in BFF env). Friends are download-only accounts scoped to /Transfer.
+
+### `GET /v1/share/friends` → `{ friends: [{ id, name }] }`
+### `POST /v1/share/friends` body `{ name }` → `{ username, password }`
+Creates a download-only friend account (14-char password) and returns the login to hand out. 400 if name missing.
+### `DELETE /v1/share/friends/{id}` → `{ ok }`
+Revokes a friend. 403 if the id is the admin/service account (protected).
+### `GET /v1/share/files` → `{ items: [{ name, size, isDir, modified? }] }`  — the shared folder contents
+### `DELETE /v1/share/files` body `{ name }` → `{ ok }`  — remove an item from the shared folder
+
+---
+
 ## Deferred for v1 (not yet built)
 
 - OMNI **Files** lens (non-video Prowlarr categories) and the full TMDB-`/find` fuzzy-reconcile
