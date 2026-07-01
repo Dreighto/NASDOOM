@@ -227,6 +227,14 @@ to `POST /v1/omni/add`.
 
 ---
 
+## DISCOVER (Home discover feed)
+
+### `GET /v1/discover` → `{ sections: [{ id, title, items: [{ kind, tmdbId, title, year?, poster?, inLibrary }] }] }`
+Trending + Popular Movies + Popular TV from Jellyseerr (TMDB). Cards carry (kind, tmdbId) → open the
+same TitleDetail/add flow (quality-profile picker included).
+
+---
+
 ## Deferred for v1 (not yet built)
 
 - OMNI **Files** lens (non-video Prowlarr categories) and the full TMDB-`/find` fuzzy-reconcile
