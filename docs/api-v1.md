@@ -264,11 +264,18 @@ Cancels EVERY active download in one shot — SAB queue (`delete=all` + files) +
 
 ## MANAGE (edit the version of an in-library title — Radarr/Sonarr interactive search)
 
-### `GET /v1/manage/{movie|tv}/{tmdbId}` → `{ arrId, title, monitored, qualityProfileId, hasFile, files: [{ fileId, quality, languages, audioLanguages, audioCodec, audioChannels, subtitles, size, sizeText, relativePath }] }`
+### `GET /v1/manage/{movie|tv}/{tmdbId}` → `{ arrId, title, monitored, qualityProfileId, hasFile, files: [{ fileId, quality, score, languages, audioLanguages, audioCodec, audioChannels, subtitles, size, sizeText, relativePath }] }`
 
 Current file diagnostic — surfaces language/audio/subtitle so a bad grab (e.g. German dual-lang, audio ger/eng, subs ger) is obvious. Movies now; TV (per-episode) pending.
 
-### `GET /v1/manage/{movie|tv}/{tmdbId}/releases` → `{ releases: [{ grabId, title, quality, size, sizeText, languages, seeders?, score, indexer, approved, rejections }] }`
+### `GET /v1/manage/{movie|tv}/{tmdbId}/releases` → `{ releases: [{ grabId, title, quality, size, sizeText, languages, seeders?, score, scoreDelta?, indexer, approved, rejections }], context }`
+`scoreDelta` = release customFormatScore − current file score (+ upgrade / − downgrade). `context` = `{ currentFileScore, cutoffFormatScore, minUpgradeFormatScore, hasFile }` for the cutoff arc + upgrade badges (TRaSH scoring).
+
+### `POST /v1/manage/{movie|tv}/{tmdbId}/qualityprofile` body `{ qualityProfileId }` → `{ ok }`
+Switch the title's quality profile (picks an existing one; never authors formats).
+
+### `POST /v1/manage/{movie|tv}/{tmdbId}/monitor` body `{ monitored }` → `{ ok }`
+Toggle monitoring.
 
 Interactive search — every candidate release. `approved`=Radarr would auto-grab (no rejections); `languages` lets the client filter English vs German. `grabId` is opaque (guid+indexerId cached 30min).
 

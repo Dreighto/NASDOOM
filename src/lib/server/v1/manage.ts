@@ -36,6 +36,7 @@ const svcFor = (kind: 'movie' | 'tv'): ServiceId => (kind === 'tv' ? 'sonarr' : 
 export interface ManagedFile {
 	fileId: number;
 	quality?: string;
+	score?: number; // this file's TRaSH custom-format score
 	languages: string[];
 	audioLanguages?: string;
 	audioCodec?: string;
@@ -62,9 +63,17 @@ export interface ReleaseOption {
 	languages: string[];
 	seeders?: number;
 	score?: number;
+	scoreDelta?: number; // release score − current file score (+ = upgrade, − = downgrade)
 	indexer?: string;
 	approved: boolean; // Radarr would auto-grab it (no rejections)
 	rejections: string[];
+}
+/** The score context for a title — lets the client draw the cutoff arc + upgrade badges. */
+export interface ScoreContext {
+	currentFileScore: number;
+	cutoffFormatScore: number; // profile's cutoff (score at/above = "profile satisfied")
+	minUpgradeFormatScore: number; // min score jump the arr requires to auto-upgrade
+	hasFile: boolean;
 }
 
 // opaque grabId → the raw {guid, indexerId} a manual grab needs. In-memory, 30-min TTL.
@@ -91,6 +100,7 @@ function toManagedFile(f: unknown): ManagedFile {
 	return {
 		fileId: num(get(f, 'id')) ?? 0,
 		quality: str(get(get(get(f, 'quality'), 'quality'), 'name')),
+		score: num(get(f, 'customFormatScore')),
 		languages: langNames(get(f, 'languages')),
 		audioLanguages: str(get(mi, 'audioLanguages')),
 		audioCodec: str(get(mi, 'audioCodec')),
@@ -128,21 +138,47 @@ export async function getManaged(
 export async function searchReleases(
 	kind: 'movie' | 'tv',
 	tmdbId: number
-): Promise<{ releases: ReleaseOption[] } | null> {
+): Promise<{ releases: ReleaseOption[]; context: ScoreContext } | null> {
 	if (kind !== 'movie') return null;
 	const arrId = await movieIdByTmdb(tmdbId);
 	if (!arrId) return null;
-	const r = await callUpstream('radarr', '/api/v3/release', {
-		query: { movieId: String(arrId) },
-		timeoutMs: 45_000
-	});
-	if (!r.ok || !Array.isArray(r.json)) return { releases: [] };
+	// interactive search + the score context (current file score + profile cutoff), in parallel
+	const [r, movie, files] = await Promise.all([
+		callUpstream('radarr', '/api/v3/release', {
+			query: { movieId: String(arrId) },
+			timeoutMs: 45_000
+		}),
+		callUpstream('radarr', `/api/v3/movie/${arrId}`),
+		callUpstream('radarr', '/api/v3/moviefile', { query: { movieId: String(arrId) } })
+	]);
+	const currentFileScore =
+		files.ok && Array.isArray(files.json) && files.json.length
+			? (num(get(files.json[0], 'customFormatScore')) ?? 0)
+			: 0;
+	const hasFile = get(movie.json, 'hasFile') === true;
+	let cutoffFormatScore = 0;
+	let minUpgradeFormatScore = 0;
+	const profileId = num(get(movie.json, 'qualityProfileId'));
+	if (profileId) {
+		const prof = await callUpstream('radarr', `/api/v3/qualityprofile/${profileId}`);
+		cutoffFormatScore = num(get(prof.json, 'cutoffFormatScore')) ?? 0;
+		minUpgradeFormatScore =
+			num(get(prof.json, 'minUpgradeFormatScore')) ?? num(get(prof.json, 'minFormatScore')) ?? 0;
+	}
+	const context: ScoreContext = {
+		currentFileScore,
+		cutoffFormatScore,
+		minUpgradeFormatScore,
+		hasFile
+	};
+	if (!r.ok || !Array.isArray(r.json)) return { releases: [], context };
 	const releases: ReleaseOption[] = r.json.map((rel) => {
 		const guid = str(get(rel, 'guid')) ?? '';
 		const indexerId = num(get(rel, 'indexerId')) ?? 0;
 		const rejections = arr(get(rel, 'rejections'))
 			.map((x) => str(x) ?? '')
 			.filter(Boolean);
+		const relScore = num(get(rel, 'customFormatScore'));
 		return {
 			grabId: guid && indexerId ? cacheRelease(guid, indexerId, 'radarr') : '',
 			title: str(get(rel, 'title')) ?? '',
@@ -151,13 +187,48 @@ export async function searchReleases(
 			sizeText: sizeText(num(get(rel, 'size'))),
 			languages: langNames(get(rel, 'languages')),
 			seeders: num(get(rel, 'seeders')),
-			score: num(get(rel, 'customFormatScore')),
+			score: relScore,
+			scoreDelta: hasFile ? (relScore ?? 0) - currentFileScore : undefined,
 			indexer: str(get(rel, 'indexer')),
 			approved: rejections.length === 0,
 			rejections
 		};
 	});
-	return { releases };
+	return { releases, context };
+}
+
+/** Change a title's quality profile (Read/Apply — picks from existing profiles, never authors one). */
+export async function setQualityProfile(
+	kind: 'movie' | 'tv',
+	tmdbId: number,
+	qualityProfileId: number
+): Promise<{ ok: boolean; error?: string }> {
+	if (kind !== 'movie') return { ok: false, error: 'tv_not_supported' };
+	const arrId = await movieIdByTmdb(tmdbId);
+	if (!arrId) return { ok: false, error: 'not_managed' };
+	const m = await callUpstream('radarr', `/api/v3/movie/${arrId}`);
+	if (!m.ok || typeof m.json !== 'object' || m.json === null)
+		return { ok: false, error: 'fetch_failed' };
+	const body = { ...(m.json as Record<string, unknown>), qualityProfileId };
+	const r = await callUpstream('radarr', `/api/v3/movie/${arrId}`, { method: 'PUT', body });
+	return { ok: r.ok, error: r.ok ? undefined : (r.error ?? 'update_failed') };
+}
+
+/** Toggle monitoring on a title. */
+export async function setMonitored(
+	kind: 'movie' | 'tv',
+	tmdbId: number,
+	monitored: boolean
+): Promise<{ ok: boolean; error?: string }> {
+	if (kind !== 'movie') return { ok: false, error: 'tv_not_supported' };
+	const arrId = await movieIdByTmdb(tmdbId);
+	if (!arrId) return { ok: false, error: 'not_managed' };
+	const m = await callUpstream('radarr', `/api/v3/movie/${arrId}`);
+	if (!m.ok || typeof m.json !== 'object' || m.json === null)
+		return { ok: false, error: 'fetch_failed' };
+	const body = { ...(m.json as Record<string, unknown>), monitored };
+	const r = await callUpstream('radarr', `/api/v3/movie/${arrId}`, { method: 'PUT', body });
+	return { ok: r.ok, error: r.ok ? undefined : (r.error ?? 'update_failed') };
 }
 
 /** Manually grab a chosen release (overrides Radarr's profile/upgrade rejections). */
