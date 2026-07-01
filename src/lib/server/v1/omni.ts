@@ -90,17 +90,27 @@ const titleMatch = (q: string, title: string): number => {
 	return 0;
 };
 
+// 60s result cache — typing-refinement and back-and-forth searches hit the same queries repeatedly;
+// serving warm results makes the search feel instant and shields the slow arr lookups.
+const omniCache = new Map<string, { resp: OmniResponse; ts: number }>();
+const OMNI_CACHE_MS = 60_000;
+
 export async function getOmni(query: string): Promise<OmniResponse> {
 	const q = query.trim();
 	const generatedAt = new Date().toISOString();
 	if (!q) return { generatedAt, query: q, titles: [], sources: [] };
 
+	const cached = omniCache.get(q.toLowerCase());
+	if (cached && Date.now() - cached.ts < OMNI_CACHE_MS) return cached.resp;
+
 	const [js, radarr, sonarr] = await Promise.allSettled([
 		// Jellyseerr's validator rejects '+' for space (what URLSearchParams emits) and demands
 		// %20, so pre-encode the query into the path rather than via init.query.
 		callUpstream('jellyseerr', `/api/v1/search?query=${encodeURIComponent(q)}&page=1`),
-		callUpstream('radarr', '/api/v3/movie/lookup', { query: { term: q } }),
-		callUpstream('sonarr', '/api/v3/series/lookup', { query: { term: q } })
+		// the arr lookups hit external metadata services (Sonarr's often takes >1s) — cap them so
+		// they enrich when fast but never hold the search hostage; presence degrades gracefully.
+		callUpstream('radarr', '/api/v3/movie/lookup', { query: { term: q }, timeoutMs: 1200 }),
+		callUpstream('sonarr', '/api/v3/series/lookup', { query: { term: q }, timeoutMs: 1200 })
 	]);
 
 	const titles = new Map<string, OmniTitle>();
@@ -233,7 +243,7 @@ export async function getOmni(query: string): Promise<OmniResponse> {
 	}
 	list.sort((a, b) => b.score - a.score || (b.year ?? 0) - (a.year ?? 0));
 
-	return {
+	const resp: OmniResponse = {
 		generatedAt,
 		query: q,
 		titles: list.slice(0, 40),
@@ -243,4 +253,13 @@ export async function getOmni(query: string): Promise<OmniResponse> {
 			{ id: 'sonarr', ok: soOk }
 		]
 	};
+	// cache only fully-healthy responses (a degraded arr shouldn't stick for 60s)
+	if (jsOk && raOk && soOk) {
+		omniCache.set(q.toLowerCase(), { resp, ts: Date.now() });
+		if (omniCache.size > 200) {
+			const oldest = [...omniCache.entries()].sort((a, b) => a[1].ts - b[1].ts)[0];
+			if (oldest) omniCache.delete(oldest[0]);
+		}
+	}
+	return resp;
 }
