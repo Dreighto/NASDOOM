@@ -1,5 +1,7 @@
-// GET  /v1/share/friends       — list friend accounts on the portal
-// POST /v1/share/friends {name} — create a download-only friend account → { username, password }
+// GET  /v1/share/friends                 — list friend accounts on the portal
+// POST /v1/share/friends {name, upload?}  — create a friend account → { username, password }
+//      upload defaults to false (download-only, the original behavior). Set true to let this
+//      friend drop new files into /Transfer — they still can't overwrite/delete/browse elsewhere.
 
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
@@ -11,7 +13,7 @@ export const GET: RequestHandler = async () => {
 };
 
 export const POST: RequestHandler = async ({ request }) => {
-	let body: { name?: string };
+	let body: { name?: string; upload?: boolean };
 	try {
 		body = await request.json();
 	} catch {
@@ -19,7 +21,7 @@ export const POST: RequestHandler = async ({ request }) => {
 	}
 	if (!body.name || !body.name.trim())
 		return jsonError('name_required', 'a friend name is required', 400);
-	const res = await addFriend(body.name);
+	const res = await addFriend(body.name, body.upload === true);
 	if ('error' in res) return jsonError('create_failed', res.error, 502);
 	return json(res); // { username, password }
 };

@@ -210,13 +210,18 @@ appears live in the QUEUE surface.
 ## SHARE (friends portal management)
 
 Manage the Filebrowser share portal (files.logueos.xyz) from the app, via a dedicated `nasdoom`
-Filebrowser service-admin (creds in BFF env). Friends are download-only accounts scoped to /Transfer.
+Filebrowser service-admin (creds in BFF env). Friends are scoped to /Transfer; download-only by
+default, with an opt-in upload flag. Upload-capable friends still can't overwrite an existing
+file, delete anything, browse outside /Transfer, rename, or share (Filebrowser's `Perm.Modify` /
+`Perm.Delete` / `Perm.Rename` / `Perm.Share` stay `false` regardless of the upload flag).
 
 ### `GET /v1/share/friends` → `{ friends: [{ id, name }] }`
 
-### `POST /v1/share/friends` body `{ name }` → `{ username, password }`
+### `POST /v1/share/friends` body `{ name, upload? }` → `{ username, password }`
 
-Creates a download-only friend account (14-char password) and returns the login to hand out. 400 if name missing.
+Creates a friend account (14-char password) and returns the login to hand out. `upload` defaults
+to `false` (download-only, the original behavior) — set `true` to let this friend drop new files
+into /Transfer. 400 if name missing.
 
 ### `DELETE /v1/share/friends/{id}` → `{ ok }`
 
@@ -260,15 +265,19 @@ Cancels EVERY active download in one shot — SAB queue (`delete=all` + files) +
 ## MANAGE (edit the version of an in-library title — Radarr/Sonarr interactive search)
 
 ### `GET /v1/manage/{movie|tv}/{tmdbId}` → `{ arrId, title, monitored, qualityProfileId, hasFile, files: [{ fileId, quality, languages, audioLanguages, audioCodec, audioChannels, subtitles, size, sizeText, relativePath }] }`
+
 Current file diagnostic — surfaces language/audio/subtitle so a bad grab (e.g. German dual-lang, audio ger/eng, subs ger) is obvious. Movies now; TV (per-episode) pending.
 
 ### `GET /v1/manage/{movie|tv}/{tmdbId}/releases` → `{ releases: [{ grabId, title, quality, size, sizeText, languages, seeders?, score, indexer, approved, rejections }] }`
+
 Interactive search — every candidate release. `approved`=Radarr would auto-grab (no rejections); `languages` lets the client filter English vs German. `grabId` is opaque (guid+indexerId cached 30min).
 
 ### `POST /v1/manage/grab` body `{ grabId }` → `{ ok }`
+
 Manually grab the chosen release (overrides profile/upgrade rejections).
 
 ### `POST /v1/manage/delete` body `{ kind, fileId }` → `{ ok }`
+
 Delete a bad file.
 
 ---

@@ -1,8 +1,12 @@
 // NASDOOM BFF — SHARE: manage the friends' file portal (Filebrowser at files.logueos.xyz).
 //
-// The portal is Filebrowser scoped to /Transfer; friends are download-only accounts. This module
-// drives Filebrowser's admin API (via a dedicated `nasdoom` service account) so the app can add/
-// remove friends and curate the shared folder without SSH.
+// The portal is Filebrowser scoped to /Transfer; friends default to download-only accounts,
+// with an opt-in upload flag (Filebrowser's Perm.Create bit — confirmed in the upstream
+// resource.go handler as the sole gate on POST-new-file; overwriting an *existing* file
+// additionally needs Perm.Modify, which stays false either way, so upload-capable friends still
+// can't clobber or delete what's already there, browse outside /Transfer, rename, or share).
+// This module drives Filebrowser's admin API (via a dedicated `nasdoom` service account) so the
+// app can add/remove friends and curate the shared folder without SSH.
 
 import { FILEBROWSER_URL, FILEBROWSER_USER, FILEBROWSER_PASS } from '$env/static/private';
 
@@ -54,7 +58,8 @@ function genPassword(): string {
 }
 
 export async function addFriend(
-	rawName: string
+	rawName: string,
+	upload = false
 ): Promise<{ username: string; password: string } | { error: string }> {
 	const name = (rawName || '').trim();
 	if (!name) return { error: 'name_required' };
@@ -73,9 +78,9 @@ export async function addFriend(
 		perm: {
 			admin: false,
 			execute: false,
-			create: false,
+			create: upload, // opt-in: can drop new files into /Transfer
 			rename: false,
-			modify: false,
+			modify: false, // stays false even with upload=true — can't overwrite existing files
 			delete: false,
 			share: false,
 			download: true
