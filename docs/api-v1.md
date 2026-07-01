@@ -221,8 +221,9 @@ Revokes a friend. 403 if the id is the admin/service account (protected).
 ## PROFILES (quality selection on add)
 
 ### `GET /v1/profiles?kind=movie|tv` → `{ profiles: [{ id, name }], defaultId }`
-Quality profiles to pick from when adding, + the recommended default. Default now prefers an
-HD/1080p profile over "Any" (which pulled Blu-ray remuxes). Pass the chosen `qualityProfileId`
+Quality profiles to pick from when adding, + the recommended default. Default defers to the operator's regular flow — Jellyseerr's configured default server
+(`activeProfileId` + `activeDirectory`) per service, so quality + root folder match the real instance
+(e.g. regular TV → /tv, not the first-listed /anime). Falls back to an HD-preferring pick if Jellyseerr is down. Pass the chosen `qualityProfileId`
 to `POST /v1/omni/add`.
 
 ---

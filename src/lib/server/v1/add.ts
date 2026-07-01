@@ -47,6 +47,30 @@ async function firstRootFolder(service: Service): Promise<string | undefined> {
 	if (r.ok && Array.isArray(r.json) && r.json.length) return str(get(r.json[0], 'path'));
 	return undefined;
 }
+
+/**
+ * The profile + root folder the operator's REGULAR flow (Jellyseerr → arr) is configured to use for
+ * this service — the authoritative "default as it should be in the real instance". This is the smart
+ * source: Sonarr lists rootfolders as ['/anime','/tv'], so firstRootFolder() wrongly drops regular TV
+ * into /anime; Jellyseerr's default server correctly points at /tv (profile 6 = HD). Falls back to raw
+ * arr introspection only if Jellyseerr is unreachable.
+ */
+async function arrDefaults(
+	service: Service
+): Promise<{ qualityProfileId?: number; rootFolderPath?: string }> {
+	const r = await callUpstream('jellyseerr', `/api/v1/settings/${service}`);
+	if (!r.ok || !Array.isArray(r.json)) return {};
+	const servers = r.json as unknown[];
+	// the default, non-4k server = the regular instance
+	const server =
+		servers.find((s) => get(s, 'isDefault') === true && get(s, 'is4k') !== true) ??
+		servers.find((s) => get(s, 'isDefault') === true) ??
+		servers[0];
+	return {
+		qualityProfileId: num(get(server, 'activeProfileId')),
+		rootFolderPath: str(get(server, 'activeDirectory'))
+	};
+}
 const profileName = (p: unknown): string => String(get(p, 'name') ?? '');
 
 async function defaultQualityProfile(service: Service): Promise<number | undefined> {
@@ -73,7 +97,11 @@ export async function getProfiles(
 	const profiles = (r.json as unknown[])
 		.map((p) => ({ id: num(get(p, 'id')) ?? 0, name: profileName(p) }))
 		.filter((p) => p.id && p.name);
-	return { profiles, defaultId: await defaultQualityProfile(service) };
+	const defaults = await arrDefaults(service);
+	return {
+		profiles,
+		defaultId: defaults.qualityProfileId ?? (await defaultQualityProfile(service))
+	};
 }
 
 export async function addTitle(opts: AddOpts): Promise<AddResult> {
@@ -104,8 +132,13 @@ export async function addTitle(opts: AddOpts): Promise<AddResult> {
 	}
 	// (TV double-add guard runs AFTER the lookup, once we know the resolved tvdbId.)
 
-	const rootFolderPath = opts.rootFolderPath ?? (await firstRootFolder(service));
-	const qualityProfileId = opts.qualityProfileId ?? (await defaultQualityProfile(service));
+	// defer to the regular-instance defaults (Jellyseerr): correct profile + correct root folder
+	// (regular TV → /tv, not the first-listed /anime). explicit opts (the picker) still override.
+	const defaults = await arrDefaults(service);
+	const rootFolderPath =
+		opts.rootFolderPath ?? defaults.rootFolderPath ?? (await firstRootFolder(service));
+	const qualityProfileId =
+		opts.qualityProfileId ?? defaults.qualityProfileId ?? (await defaultQualityProfile(service));
 	if (!rootFolderPath || !qualityProfileId) {
 		return { ok: false, error: 'no_root_folder_or_profile', status: 500 };
 	}
