@@ -100,3 +100,35 @@ export async function itemCommand(id: string, action: string, value?: number): P
 	}
 	return { ok, action, target: id, error: ok ? undefined : 'upstream_rejected' };
 }
+
+const g = (o: unknown, k: string): unknown =>
+	o && typeof o === 'object' ? (o as Record<string, unknown>)[k] : undefined;
+
+/** Cancel EVERY active download in one shot — SAB queue (delete=all) + both arr import lanes. */
+export async function clearAll(): Promise<{ ok: boolean; cleared: number }> {
+	let cleared = 0;
+
+	// count SAB items (for a meaningful total), then delete the whole SAB queue + partial files
+	const sabQ = await callUpstream('sabnzbd', '/api', { query: { mode: 'queue', output: 'json' } });
+	const sabSlots = g(g(sabQ.json, 'queue'), 'slots');
+	if (Array.isArray(sabSlots)) cleared += sabSlots.length;
+	const sabOk = await sabCall({ mode: 'queue', name: 'delete', value: 'all', del_files: '1' });
+
+	// arr import lanes — remove each queued item (removeFromClient, no blocklist)
+	for (const service of ['sonarr', 'radarr'] as const) {
+		const q = await callUpstream(service, '/api/v3/queue', { query: { pageSize: '200' } });
+		const records = g(q.json, 'records');
+		if (!Array.isArray(records)) continue;
+		for (const rec of records) {
+			const id = Number(g(rec, 'id'));
+			if (!Number.isInteger(id)) continue;
+			await callUpstream(service, `/api/v3/queue/${id}`, {
+				method: 'DELETE',
+				query: { removeFromClient: 'true', blocklist: 'false' }
+			});
+			cleared += 1;
+		}
+	}
+
+	return { ok: sabOk, cleared };
+}

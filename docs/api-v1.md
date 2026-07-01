@@ -235,6 +235,14 @@ same TitleDetail/add flow (quality-profile picker included).
 
 ---
 
+## QUEUE clear-all
+
+### `POST /v1/queue/clear` → `{ ok, cleared }`
+Cancels EVERY active download in one shot — SAB queue (`delete=all` + files) + both arr import lanes.
+`cleared` = count removed. Gate behind a confirm in the client (destructive).
+
+---
+
 ## Deferred for v1 (not yet built)
 
 - OMNI **Files** lens (non-video Prowlarr categories) and the full TMDB-`/find` fuzzy-reconcile
