@@ -47,10 +47,33 @@ async function firstRootFolder(service: Service): Promise<string | undefined> {
 	if (r.ok && Array.isArray(r.json) && r.json.length) return str(get(r.json[0], 'path'));
 	return undefined;
 }
+const profileName = (p: unknown): string => String(get(p, 'name') ?? '');
+
 async function defaultQualityProfile(service: Service): Promise<number | undefined> {
 	const r = await callUpstream(service, '/api/v3/qualityprofile');
-	if (r.ok && Array.isArray(r.json) && r.json.length) return num(get(r.json[0], 'id'));
-	return undefined;
+	if (!r.ok || !Array.isArray(r.json) || !r.json.length) return undefined;
+	const profiles = r.json as unknown[];
+	// prefer a sane HD/1080p profile over "Any" (which pulls huge Blu-ray remuxes by default)
+	const hd = profiles.find((p) => /\b(hd|1080|720)\b/i.test(profileName(p)));
+	const nonAny = profiles.find((p) => !/^\s*any\s*$/i.test(profileName(p)));
+	return num(get(hd ?? nonAny ?? profiles[0], 'id'));
+}
+
+export interface QualityProfileOption {
+	id: number;
+	name: string;
+}
+/** Quality profiles the user can pick from when adding, plus the recommended default. */
+export async function getProfiles(
+	kind: 'movie' | 'tv'
+): Promise<{ profiles: QualityProfileOption[]; defaultId?: number }> {
+	const service: Service = kind === 'tv' ? 'sonarr' : 'radarr';
+	const r = await callUpstream(service, '/api/v3/qualityprofile');
+	if (!r.ok || !Array.isArray(r.json)) return { profiles: [] };
+	const profiles = (r.json as unknown[])
+		.map((p) => ({ id: num(get(p, 'id')) ?? 0, name: profileName(p) }))
+		.filter((p) => p.id && p.name);
+	return { profiles, defaultId: await defaultQualityProfile(service) };
 }
 
 export async function addTitle(opts: AddOpts): Promise<AddResult> {

@@ -218,6 +218,15 @@ Revokes a friend. 403 if the id is the admin/service account (protected).
 
 ---
 
+## PROFILES (quality selection on add)
+
+### `GET /v1/profiles?kind=movie|tv` → `{ profiles: [{ id, name }], defaultId }`
+Quality profiles to pick from when adding, + the recommended default. Default now prefers an
+HD/1080p profile over "Any" (which pulled Blu-ray remuxes). Pass the chosen `qualityProfileId`
+to `POST /v1/omni/add`.
+
+---
+
 ## Deferred for v1 (not yet built)
 
 - OMNI **Files** lens (non-video Prowlarr categories) and the full TMDB-`/find` fuzzy-reconcile
