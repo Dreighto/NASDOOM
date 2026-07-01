@@ -140,12 +140,20 @@ export async function findContent(q: string, scope: string): Promise<FindRespons
 	return { ok: true, degraded: false, scope, count: items.length, items: items.slice(0, 50) };
 }
 
-/** Grab a previously-searched release → SABnzbd via addurl, into a non-arr category. */
-export async function grab(grabId: string): Promise<{ ok: boolean; error?: string }> {
+/**
+ * Grab a previously-searched release → SABnzbd via addurl.
+ * `share=true` sends it to the `share` SAB category (completes into the Transfer folder → appears
+ * on files.logueos.xyz); otherwise it uses the scope category (private, non-arr).
+ */
+export async function grab(
+	grabId: string,
+	share = false
+): Promise<{ ok: boolean; error?: string }> {
 	const entry = grabCache.get(grabId);
 	if (!entry) return { ok: false, error: 'expired' }; // search again
+	const cat = share ? 'share' : entry.cat;
 	const r = await callUpstream('sabnzbd', '/api', {
-		query: { mode: 'addurl', name: entry.url, cat: entry.cat, output: 'json' }
+		query: { mode: 'addurl', name: entry.url, cat, output: 'json' }
 	});
 	if (!r.ok) return { ok: false, error: r.error ?? 'sab_unreachable' };
 	const ok = get(r.json, 'status') === true || Array.isArray(get(r.json, 'nzo_ids'));
