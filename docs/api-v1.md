@@ -175,11 +175,13 @@ ids: {tmdb, imdb?, tvdb?}, presence: {inLibrary, managed}, plexRatingKey?, plexU
 ## MATCH (Fix Match)
 
 ### `GET /v1/match/{ratingKey}?query={text}`
+
 Candidate matches for a Plex library item (what Plex's "Fix Match" offers). `{ ratingKey,
 candidates: [{ guid, name, year?, summary?, thumb? }] }`. Optional `query` does a typed title
 search. ratingKey must be numeric. `guid` is the Plex match guid (`plex://...`).
 
-### `POST /v1/match/{ratingKey}`  body `{ guid, name }`
+### `POST /v1/match/{ratingKey}` body `{ guid, name }`
+
 Apply the chosen match — Plex re-matches the item and refreshes its metadata. → `{ ok, ratingKey }`.
 
 ---
@@ -191,12 +193,14 @@ games, books). Search → release list → one-tap grab to SABnzbd. Companion to
 movies/TV via the TMDB spine).
 
 ### `GET /v1/find?q={query}&scope={music|software|games|books}`
+
 `{ ok, degraded, scope, count, items: [{ grabId, title, size, grabs, indexer, ageDays?, category,
 protocol }] }`. Sorted by `grabs` (popularity). `grabId` is an opaque, single-use, short-lived
 (30 min) handle — the apikey-bearing downloadUrl is cached server-side and NEVER sent to the client
 (C5). Scopes map to Newznab categories: music=3000, software=4000, games=1000+4050, books=7000.
 
-### `POST /v1/find/grab`  body `{ grabId }`
+### `POST /v1/find/grab` body `{ grabId, share? }` — `share:true` sends it to the portal/Transfer folder
+
 Grabs the release → SABnzbd `addurl` into a SAB category named for the scope (non-arr, so it isn't
 swept by Radarr/Sonarr). → `{ ok }`. `410` if the grabId expired (search again). The download then
 appears live in the QUEUE surface.
@@ -209,18 +213,25 @@ Manage the Filebrowser share portal (files.logueos.xyz) from the app, via a dedi
 Filebrowser service-admin (creds in BFF env). Friends are download-only accounts scoped to /Transfer.
 
 ### `GET /v1/share/friends` → `{ friends: [{ id, name }] }`
+
 ### `POST /v1/share/friends` body `{ name }` → `{ username, password }`
+
 Creates a download-only friend account (14-char password) and returns the login to hand out. 400 if name missing.
+
 ### `DELETE /v1/share/friends/{id}` → `{ ok }`
+
 Revokes a friend. 403 if the id is the admin/service account (protected).
-### `GET /v1/share/files` → `{ items: [{ name, size, isDir, modified? }] }`  — the shared folder contents
-### `DELETE /v1/share/files` body `{ name }` → `{ ok }`  — remove an item from the shared folder
+
+### `GET /v1/share/files` → `{ items: [{ name, size, isDir, modified? }] }` — the shared folder contents
+
+### `DELETE /v1/share/files` body `{ name }` → `{ ok }` — remove an item from the shared folder
 
 ---
 
 ## PROFILES (quality selection on add)
 
 ### `GET /v1/profiles?kind=movie|tv` → `{ profiles: [{ id, name }], defaultId }`
+
 Quality profiles to pick from when adding, + the recommended default. Default defers to the operator's regular flow — Jellyseerr's configured default server
 (`activeProfileId` + `activeDirectory`) per service, so quality + root folder match the real instance
 (e.g. regular TV → /tv, not the first-listed /anime). Falls back to an HD-preferring pick if Jellyseerr is down. Pass the chosen `qualityProfileId`
@@ -231,6 +242,7 @@ to `POST /v1/omni/add`.
 ## DISCOVER (Home discover feed)
 
 ### `GET /v1/discover` → `{ sections: [{ id, title, items: [{ kind, tmdbId, title, year?, poster?, inLibrary }] }] }`
+
 Trending + Popular Movies + Popular TV from Jellyseerr (TMDB). Cards carry (kind, tmdbId) → open the
 same TitleDetail/add flow (quality-profile picker included).
 
@@ -239,6 +251,7 @@ same TitleDetail/add flow (quality-profile picker included).
 ## QUEUE clear-all
 
 ### `POST /v1/queue/clear` → `{ ok, cleared }`
+
 Cancels EVERY active download in one shot — SAB queue (`delete=all` + files) + both arr import lanes.
 `cleared` = count removed. Gate behind a confirm in the client (destructive).
 
