@@ -104,6 +104,48 @@ export async function getProfiles(
 	};
 }
 
+/** Anime = Animation genre (16) + Japanese origin (lang `ja` or `JP`) — excludes Western cartoons. */
+async function isAnimeTitle(kind: 'movie' | 'tv', tmdbId?: number): Promise<boolean> {
+	if (!tmdbId) return false;
+	const r = await callUpstream('jellyseerr', `/api/v1/${kind === 'tv' ? 'tv' : 'movie'}/${tmdbId}`);
+	if (!r.ok) return false;
+	const genres = get(r.json, 'genres');
+	const isAnimation = Array.isArray(genres) && genres.some((g) => num(get(g, 'id')) === 16);
+	if (!isAnimation) return false;
+	const lang = str(get(r.json, 'originalLanguage'));
+	const origin = get(r.json, 'originCountry');
+	return lang === 'ja' || (Array.isArray(origin) && origin.map((c) => str(c)).includes('JP'));
+}
+
+/** The arr's anime destination: root folder whose path contains "anime" + profile named "anime". */
+async function animeDestination(
+	service: Service
+): Promise<{ qualityProfileId?: number; rootFolderPath?: string }> {
+	const [rf, qp] = await Promise.all([
+		callUpstream(service, '/api/v3/rootfolder'),
+		callUpstream(service, '/api/v3/qualityprofile')
+	]);
+	const rootFolderPath =
+		rf.ok && Array.isArray(rf.json)
+			? str(
+					get(
+						(rf.json as unknown[]).find((r) => /anime/i.test(str(get(r, 'path')) ?? '')),
+						'path'
+					)
+				)
+			: undefined;
+	const qualityProfileId =
+		qp.ok && Array.isArray(qp.json)
+			? num(
+					get(
+						(qp.json as unknown[]).find((p) => /anime/i.test(profileName(p))),
+						'id'
+					)
+				)
+			: undefined;
+	return { qualityProfileId, rootFolderPath };
+}
+
 export async function addTitle(opts: AddOpts): Promise<AddResult> {
 	const service: Service = opts.kind === 'tv' ? 'sonarr' : 'radarr';
 
@@ -132,13 +174,22 @@ export async function addTitle(opts: AddOpts): Promise<AddResult> {
 	}
 	// (TV double-add guard runs AFTER the lookup, once we know the resolved tvdbId.)
 
-	// defer to the regular-instance defaults (Jellyseerr): correct profile + correct root folder
-	// (regular TV → /tv, not the first-listed /anime). explicit opts (the picker) still override.
-	const defaults = await arrDefaults(service);
+	// Route by content type: anime (Japanese animation) → the arr's anime folder + anime profile;
+	// everything else → the regular-instance default from Jellyseerr (regular TV → /tv, not /anime).
+	// The folder always follows the content type; an explicit picked profile still overrides the profile.
+	const anime = await isAnimeTitle(opts.kind, opts.tmdbId);
+	const regular = await arrDefaults(service);
+	const dest = anime ? await animeDestination(service) : regular;
 	const rootFolderPath =
-		opts.rootFolderPath ?? defaults.rootFolderPath ?? (await firstRootFolder(service));
+		opts.rootFolderPath ??
+		dest.rootFolderPath ??
+		regular.rootFolderPath ??
+		(await firstRootFolder(service));
 	const qualityProfileId =
-		opts.qualityProfileId ?? defaults.qualityProfileId ?? (await defaultQualityProfile(service));
+		opts.qualityProfileId ??
+		dest.qualityProfileId ??
+		regular.qualityProfileId ??
+		(await defaultQualityProfile(service));
 	if (!rootFolderPath || !qualityProfileId) {
 		return { ok: false, error: 'no_root_folder_or_profile', status: 500 };
 	}
@@ -191,7 +242,9 @@ export async function addTitle(opts: AddOpts): Promise<AddResult> {
 		monitored,
 		...(isMovie
 			? { minimumAvailability: 'released', addOptions: { searchForMovie: search } }
-			: { seasonFolder: true, addOptions: { searchForMissingEpisodes: search, monitor: 'all' } })
+			: { seasonFolder: true, addOptions: { searchForMissingEpisodes: search, monitor: 'all' } }),
+		// anime series use absolute episode numbering — tell Sonarr so parsing/matching is correct
+		...(anime && !isMovie ? { seriesType: 'anime' } : {})
 	};
 
 	const r = await callUpstream(service, path, { method: 'POST', body });
