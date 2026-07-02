@@ -187,7 +187,10 @@ export async function getHome(): Promise<HomeResponse> {
 	const tmdbPoster = new Map<string, string>();
 	await Promise.all(
 		[...recentTargets.values()].map(async (d) => {
-			const r = await callUpstream('jellyseerr', `/api/v1/${d.kind}/${d.tmdbId}`);
+			// tight budget (audit): ~18 parallel detail calls must never hold the whole HOME payload
+			const r = await callUpstream('jellyseerr', `/api/v1/${d.kind}/${d.tmdbId}`, {
+				timeoutMs: 3000
+			});
 			const pp = r.ok ? str(get(r.json, 'posterPath')) : undefined;
 			if (pp) tmdbPoster.set(`${d.kind}:${d.tmdbId}`, `https://image.tmdb.org/t/p/w500${pp}`);
 		})
@@ -245,15 +248,35 @@ export async function getHome(): Promise<HomeResponse> {
 		const j = requests.value.json;
 		const raw = get(j, 'results');
 		const results = Array.isArray(raw) ? raw : []; // never trust an unexpected 200 shape
+		// Jellyseerr request payloads carry only tmdbId — resolve the human title (audit: the shelf
+		// card was showing the requester's name where the media title belongs). Bounded fan-out.
+		const reqTitles = new Map<string, string>();
+		await Promise.all(
+			results.slice(0, 12).map(async (x) => {
+				const kind = str(get(x, 'type')) === 'tv' ? 'tv' : 'movie';
+				const tmdbId = n(get(get(x, 'media'), 'tmdbId'));
+				if (!tmdbId) return;
+				const r = await callUpstream('jellyseerr', `/api/v1/${kind}/${tmdbId}`, {
+					timeoutMs: 3000
+				});
+				const title = str(get(r.json, 'title')) ?? str(get(r.json, 'name'));
+				if (r.ok && title) reqTitles.set(`${kind}:${tmdbId}`, title);
+			})
+		);
 		reqData = {
 			count: n(get(get(j, 'pageInfo'), 'results')) ?? results.length,
-			items: results.map((x) => ({
-				id: get(x, 'id'),
-				type: str(get(x, 'type')),
-				tmdbId: n(get(get(x, 'media'), 'tmdbId')),
-				status: get(x, 'status'),
-				requestedBy: str(get(get(x, 'requestedBy'), 'displayName'))
-			}))
+			items: results.map((x) => {
+				const kind = str(get(x, 'type')) === 'tv' ? 'tv' : 'movie';
+				const tmdbId = n(get(get(x, 'media'), 'tmdbId'));
+				return {
+					id: get(x, 'id'),
+					type: str(get(x, 'type')),
+					tmdbId,
+					title: tmdbId ? reqTitles.get(`${kind}:${tmdbId}`) : undefined,
+					status: get(x, 'status'),
+					requestedBy: str(get(get(x, 'requestedBy'), 'displayName'))
+				};
+			})
 		};
 	}
 

@@ -114,21 +114,28 @@ export async function clearAll(): Promise<{ ok: boolean; cleared: number }> {
 	if (Array.isArray(sabSlots)) cleared += sabSlots.length;
 	const sabOk = await sabCall({ mode: 'queue', name: 'delete', value: 'all', del_files: '1' });
 
-	// arr import lanes — remove each queued item (removeFromClient, no blocklist)
-	for (const service of ['sonarr', 'radarr'] as const) {
-		const q = await callUpstream(service, '/api/v3/queue', { query: { pageSize: '200' } });
-		const records = g(q.json, 'records');
-		if (!Array.isArray(records)) continue;
-		for (const rec of records) {
-			const id = Number(g(rec, 'id'));
-			if (!Number.isInteger(id)) continue;
-			await callUpstream(service, `/api/v3/queue/${id}`, {
-				method: 'DELETE',
-				query: { removeFromClient: 'true', blocklist: 'false' }
-			});
-			cleared += 1;
-		}
-	}
+	// arr import lanes — remove queued items concurrently (audit: strictly-sequential awaits made
+	// a large clear take minutes; bounded chunks keep it fast without hammering the arrs)
+	await Promise.all(
+		(['sonarr', 'radarr'] as const).map(async (service) => {
+			const q = await callUpstream(service, '/api/v3/queue', { query: { pageSize: '200' } });
+			const records = g(q.json, 'records');
+			if (!Array.isArray(records)) return;
+			const ids = records.map((rec) => Number(g(rec, 'id'))).filter((id) => Number.isInteger(id));
+			const CHUNK = 8;
+			for (let i = 0; i < ids.length; i += CHUNK) {
+				const done = await Promise.allSettled(
+					ids.slice(i, i + CHUNK).map((id) =>
+						callUpstream(service, `/api/v3/queue/${id}`, {
+							method: 'DELETE',
+							query: { removeFromClient: 'true', blocklist: 'false' }
+						})
+					)
+				);
+				cleared += done.filter((d) => d.status === 'fulfilled' && d.value.ok).length;
+			}
+		})
+	);
 
 	return { ok: sabOk, cleared };
 }

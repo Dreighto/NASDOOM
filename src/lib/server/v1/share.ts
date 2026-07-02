@@ -18,7 +18,8 @@ async function token(): Promise<string> {
 	if (cached && Date.now() - cached.ts < 25 * 60 * 1000) return cached.token;
 	const r = await fetch(`${FILEBROWSER_URL}/api/login`, {
 		method: 'POST',
-		body: JSON.stringify({ username: FILEBROWSER_USER, password: FILEBROWSER_PASS, recaptcha: '' })
+		body: JSON.stringify({ username: FILEBROWSER_USER, password: FILEBROWSER_PASS, recaptcha: '' }),
+		signal: AbortSignal.timeout(8000) // never let a hung filebrowser pin a request handler
 	});
 	if (!r.ok) throw new Error('filebrowser_login_failed');
 	const t = (await r.text()).trim();
@@ -29,7 +30,8 @@ async function fb(path: string, init: RequestInit = {}): Promise<Response> {
 	const t = await token();
 	return fetch(`${FILEBROWSER_URL}${path}`, {
 		...init,
-		headers: { ...(init.headers || {}), 'X-Auth': t }
+		headers: { ...(init.headers || {}), 'X-Auth': t },
+		signal: AbortSignal.timeout(8000)
 	});
 }
 

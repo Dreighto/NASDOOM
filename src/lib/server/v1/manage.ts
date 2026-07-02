@@ -81,10 +81,16 @@ const relCache = new Map<
 	string,
 	{ guid: string; indexerId: number; service: ServiceId; ts: number }
 >();
+const REL_MAX = 4000;
 function cacheRelease(guid: string, indexerId: number, service: ServiceId): string {
 	const id = randomBytes(12).toString('hex');
 	relCache.set(id, { guid, indexerId, service, ts: Date.now() });
 	for (const [k, v] of relCache) if (Date.now() - v.ts > 30 * 60_000) relCache.delete(k);
+	// hard size cap (audit): halve oldest-first if a burst of searches outruns the TTL sweep
+	if (relCache.size > REL_MAX) {
+		const byAge = [...relCache.entries()].sort((a, b) => a[1].ts - b[1].ts);
+		for (const [k] of byAge.slice(0, Math.floor(byAge.length / 2))) relCache.delete(k);
+	}
 	return id;
 }
 
@@ -249,6 +255,10 @@ export async function deleteFile(
 	fileId: number
 ): Promise<{ ok: boolean; error?: string }> {
 	const path = kind === 'tv' ? `/api/v3/episodefile/${fileId}` : `/api/v3/moviefile/${fileId}`;
+	// verify the file record actually exists before issuing a destructive DELETE (audit):
+	// a stale/guessed id gets a clean 404 instead of a blind arr delete.
+	const exists = await callUpstream(svcFor(kind), path);
+	if (!exists.ok) return { ok: false, error: 'file_not_found' };
 	const r = await callUpstream(svcFor(kind), path, { method: 'DELETE' });
 	return { ok: r.ok, error: r.ok ? undefined : (r.error ?? 'delete_failed') };
 }
