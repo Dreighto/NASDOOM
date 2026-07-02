@@ -85,7 +85,7 @@ items take all four; `arr-import` items take `cancel` only (others → 422 `unsu
 Front-door dashboard. `{ generatedAt, hero, sections: Section[] }`.
 
 - `hero`: `{ ratingKey, type, title, subtitle?, year?, poster?, summary?, backdrop?, state: 'resume'|'featured', progress? }` — a state pick: top of continue-watching (`resume`), else the newest recently-added **movie/show** (`featured`), falling back to the newest item. `type` is the raw Plex type (movie/episode/season/show) — note HOME cards use `type`, OMNI titles use `kind` (movie/tv).
-- Sections (in order): `live-activity` (queue summary), `continue-watching` (`TitleCard[]` with `progress`), `pending-requests` (`{ count, items }`), `recently-added` (`TitleCard[]`).
+- Sections (in order): `live-activity` (queue summary), `continue-watching` (`TitleCard[]` with `progress`), `pending-requests` (`{ count, items }`; items carry `{ id, type, tmdbId, title?, status, requestedBy? }`), `recently-added` (`TitleCard[]`).
 - `TitleCard`: `{ ratingKey?, type, title, subtitle?, year?, poster?, progress?, detail? }`. Poster = `/v1/img/plex/...`.
   `detail` = `{ kind:'movie'|'tv', tmdbId }` for tapping into `/v1/title` (episodes/seasons resolve to their show); absent when a Plex item has no tmdb guid.
 
