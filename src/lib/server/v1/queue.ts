@@ -42,6 +42,7 @@ const hmsToSec = (v: unknown): number | null => {
 	if (parts.some((p) => Number.isNaN(p))) return null;
 	return parts.reduce((acc, p) => acc * 60 + p, 0);
 };
+const str = (v: unknown): string | undefined => (v == null ? undefined : String(v));
 const get = (o: unknown, k: string): unknown =>
 	o && typeof o === 'object' ? (o as Record<string, unknown>)[k] : undefined;
 
@@ -70,15 +71,62 @@ function mapSabStatus(s: string): QueueStatus {
 	}
 }
 
+/** Canonical granular stage from SAB's raw status (preserves post-processing detail). */
+function sabStage(s: string): string {
+	switch ((s || '').toLowerCase()) {
+		case 'downloading':
+			return 'downloading';
+		case 'paused':
+			return 'paused';
+		case 'queued':
+		case 'grabbing':
+		case 'fetching':
+			return 'queued';
+		case 'checking':
+		case 'verifying':
+			return 'verifying';
+		case 'repairing':
+			return 'repairing';
+		case 'extracting':
+		case 'unpacking':
+			return 'extracting';
+		case 'moving':
+			return 'moving';
+		case 'completed':
+			return 'done';
+		case 'failed':
+			return 'failed';
+		default:
+			return 'downloading';
+	}
+}
+
+/** Canonical granular stage from the arr's trackedDownloadState (+ the record status as a backstop). */
+function arrStage(state: string, status: string): string {
+	const s = (state || '').toLowerCase();
+	const q = (status || '').toLowerCase();
+	// importBlocked = download done but import needs attention → surface it, don't hang on 'downloading'.
+	if (s === 'importpending' || s === 'importblocked') return 'importpending';
+	if (s.includes('import')) return s === 'imported' ? 'done' : 'importing';
+	if (s.includes('fail') || q === 'failed') return 'failed';
+	// The download is FINISHED (arr status=completed) but trackedDownloadState hasn't flipped to
+	// importPending yet — advance to the import phase instead of regressing to 'downloading' and hanging.
+	if (q === 'completed') return 'importpending';
+	if (s === 'downloading' || q === 'downloading') return 'downloading';
+	if (q === 'paused') return 'paused';
+	return 'queued';
+}
+
 function mapArr(state: string, status: string): { st: QueueStatus; importing: boolean } {
 	const s = (state || '').toLowerCase();
-	if (s.includes('import')) return { st: 'importing', importing: true }; // importPending / importing
-	if (s === 'imported') return { st: 'completed', importing: true };
-	if (s.includes('fail')) return { st: 'failed', importing: false };
-	if (s === 'downloading') return { st: 'downloading', importing: false };
-	// fall back to the record's status field
 	const q = (status || '').toLowerCase();
-	if (q === 'completed') return { st: 'completed', importing: true };
+	if (s.includes('import')) return { st: 'importing', importing: true }; // importPending / importing / importBlocked
+	if (s === 'imported') return { st: 'completed', importing: true };
+	if (s.includes('fail') || q === 'failed') return { st: 'failed', importing: false };
+	// Download complete, awaiting/doing import — treat as the import phase (importing) so it REPLACES
+	// the SAB row and advances past 'downloading', rather than lingering as a stuck download.
+	if (q === 'completed') return { st: 'importing', importing: true };
+	if (s === 'downloading' || q === 'downloading') return { st: 'downloading', importing: false };
 	if (q === 'paused') return { st: 'paused', importing: false };
 	if (q === 'queued') return { st: 'queued', importing: false };
 	return { st: 'downloading', importing: false };
@@ -105,6 +153,7 @@ async function sabLane(): Promise<{
 			source: 'sab',
 			title: String(get(raw, 'filename') ?? ''),
 			status: mapSabStatus(String(get(raw, 'status') ?? '')),
+			stage: sabStage(String(get(raw, 'status') ?? '')),
 			progress: Math.max(0, Math.min(1, num(get(raw, 'percentage')) / 100)),
 			sizeBytes: Math.round(mb * 1e6),
 			bytesRemaining: Math.round(mbleft * 1e6),
@@ -124,8 +173,23 @@ async function sabLane(): Promise<{
 	};
 }
 
+/** Pull the poster URL out of an arr series/movie `images` array (prefer the direct remote URL).
+ * The arr hands back the full-res `/t/p/original/` TMDB URL; shrink it to a poster size so the app
+ * can cache it into the Live Activity container quickly (a big original can outlast a fast download). */
+function posterOf(rec: unknown, key: 'series' | 'movie'): string | undefined {
+	const imgs = get(get(rec, key), 'images');
+	if (!Array.isArray(imgs)) return undefined;
+	const p = imgs.find((i) => str(get(i, 'coverType')) === 'poster');
+	const url = str(get(p, 'remoteUrl')) ?? str(get(p, 'url'));
+	return url?.replace(/\/t\/p\/[^/]+\//, '/t/p/w342/');
+}
+
 async function arrLane(service: 'sonarr' | 'radarr'): Promise<{ items: QueueItem[]; ok: boolean }> {
-	const r = await callUpstream(service, '/api/v3/queue', { query: { pageSize: '100' } });
+	// include the series/movie so each record carries poster art for the queue + Live Activity.
+	const includeKey = service === 'sonarr' ? 'includeSeries' : 'includeMovie';
+	const r = await callUpstream(service, '/api/v3/queue', {
+		query: { pageSize: '100', [includeKey]: 'true' }
+	});
 	if (!r.ok || !r.json) return { items: [], ok: false };
 	const rawRecords = get(r.json, 'records');
 	const records = Array.isArray(rawRecords) ? rawRecords : []; // bad-but-200 shape must not throw
@@ -142,7 +206,12 @@ async function arrLane(service: 'sonarr' | 'radarr'): Promise<{ items: QueueItem
 			downloadId: did || undefined,
 			source: importing ? 'arr-import' : 'sab',
 			title: String(get(rec, 'title') ?? ''),
+			poster: posterOf(rec, service === 'sonarr' ? 'series' : 'movie'),
 			status: st,
+			stage: arrStage(
+				String(get(rec, 'trackedDownloadState') ?? ''),
+				String(get(rec, 'status') ?? '')
+			),
 			progress:
 				size > 0 ? Math.max(0, Math.min(1, (size - sizeleft) / size)) : st === 'completed' ? 1 : 0,
 			sizeBytes: size,
@@ -175,6 +244,7 @@ export async function getQueue(): Promise<QueueResponse> {
 				byId.set(key, it); // SAB done → show the import stage
 			} else {
 				existing.title = it.title || existing.title; // still downloading → keep SAB live, nicer title
+				existing.poster = existing.poster ?? it.poster; // …but adopt the arr's poster art
 			}
 		} else {
 			byId.set(key, it);

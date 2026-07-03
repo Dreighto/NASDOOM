@@ -27,7 +27,18 @@ import {
 	TAUTULLI_URL,
 	TAUTULLI_API_KEY,
 	JELLYSEERR_URL,
-	JELLYSEERR_API_KEY
+	JELLYSEERR_API_KEY,
+	ADGUARD_URL,
+	ADGUARD_USER,
+	ADGUARD_PASS,
+	UPTIMEKUMA_URL,
+	UPTIMEKUMA_API_KEY,
+	GOTIFY_URL,
+	GOTIFY_TOKEN,
+	GLANCES_URL,
+	SCRUTINY_URL,
+	PORTAINER_URL,
+	PORTAINER_API_KEY
 } from '$env/static/private';
 import type { ServiceId } from './types';
 
@@ -35,7 +46,9 @@ type Auth =
 	| { type: 'x-api-key'; key: string }
 	| { type: 'query-apikey'; key: string }
 	| { type: 'basic'; user: string; pass: string }
-	| { type: 'plex-token'; token: string };
+	| { type: 'plex-token'; token: string }
+	| { type: 'header'; name: string; key: string }
+	| { type: 'none' };
 
 interface ServiceCfg {
 	baseUrl: string;
@@ -50,7 +63,32 @@ const SERVICES: Record<ServiceId, ServiceCfg> = {
 	sabnzbd: { baseUrl: SABNZBD_URL, auth: { type: 'query-apikey', key: SABNZBD_API_KEY } },
 	nzbget: { baseUrl: NZBGET_URL, auth: { type: 'basic', user: NZBGET_USER, pass: NZBGET_PASS } },
 	tautulli: { baseUrl: TAUTULLI_URL, auth: { type: 'query-apikey', key: TAUTULLI_API_KEY } },
-	jellyseerr: { baseUrl: JELLYSEERR_URL, auth: { type: 'x-api-key', key: JELLYSEERR_API_KEY } }
+	jellyseerr: { baseUrl: JELLYSEERR_URL, auth: { type: 'x-api-key', key: JELLYSEERR_API_KEY } },
+	// AdGuard Home admin API — HTTP basic auth (the login user/pass).
+	adguard: {
+		baseUrl: ADGUARD_URL,
+		auth: { type: 'basic', user: ADGUARD_USER, pass: ADGUARD_PASS }
+	},
+	// Uptime Kuma — its /metrics + push API use basic auth with the API key as the password
+	// (username ignored), which is why it survives login-password changes.
+	uptimekuma: {
+		baseUrl: UPTIMEKUMA_URL,
+		auth: { type: 'basic', user: '', pass: UPTIMEKUMA_API_KEY }
+	},
+	// Gotify — token via the X-Gotify-Key header (client token for reads / app token for sends).
+	gotify: {
+		baseUrl: GOTIFY_URL,
+		auth: { type: 'header', name: 'X-Gotify-Key', key: GOTIFY_TOKEN }
+	},
+	// Glances — system vitals REST API. Usually open (no auth); add basic later if you secured it.
+	glances: { baseUrl: GLANCES_URL, auth: { type: 'none' } },
+	// Scrutiny — disk SMART health API. Usually open.
+	scrutiny: { baseUrl: SCRUTINY_URL, auth: { type: 'none' } },
+	// Portainer — container mgmt. API key via the X-API-Key header.
+	portainer: {
+		baseUrl: PORTAINER_URL,
+		auth: { type: 'header', name: 'X-API-Key', key: PORTAINER_API_KEY }
+	}
 };
 
 export const ALL_SERVICES: ServiceId[] = Object.keys(SERVICES) as ServiceId[];
@@ -101,6 +139,11 @@ export async function callUpstream(
 				break;
 			case 'plex-token':
 				headers.set('X-Plex-Token', cfg.auth.token);
+				break;
+			case 'header':
+				headers.set(cfg.auth.name, cfg.auth.key);
+				break;
+			case 'none':
 				break;
 			case 'basic':
 				headers.set(

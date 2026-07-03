@@ -1,4 +1,6 @@
-// GET /v1/profiles?kind=movie|tv — quality profiles to pick from when adding + the default
+// GET /v1/profiles?kind=movie|tv&tmdbId=NNN — quality profiles to pick from when adding, the
+// content-type-aware default, and the READ-ONLY destination folder. tmdbId is optional; when
+// supplied it makes the default + folder anime-aware (anime → anime profile + anime folder).
 
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
@@ -9,5 +11,7 @@ export const GET: RequestHandler = async ({ url }) => {
 	const kind = url.searchParams.get('kind');
 	if (kind !== 'movie' && kind !== 'tv')
 		return jsonError('bad_kind', 'kind must be movie or tv', 400);
-	return json(await getProfiles(kind));
+	const tmdbRaw = url.searchParams.get('tmdbId');
+	const tmdbId = tmdbRaw && Number.isFinite(Number(tmdbRaw)) ? Number(tmdbRaw) : undefined;
+	return json(await getProfiles(kind, tmdbId));
 };

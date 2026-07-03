@@ -11,6 +11,7 @@
 // searchNow:false + monitored:false adds an inert catalog entry (used for reversible tests).
 
 import { callUpstream } from './upstream';
+import { seriesSize, shouldGate, sizeSummary } from './gate';
 
 const get = (o: unknown, k: string): unknown =>
 	o && typeof o === 'object' ? (o as Record<string, unknown>)[k] : undefined;
@@ -26,8 +27,7 @@ export interface AddOpts {
 	kind: 'movie' | 'tv';
 	tmdbId?: number;
 	tvdbId?: number;
-	qualityProfileId?: number;
-	rootFolderPath?: string;
+	qualityProfileId?: number; // user-overridable; the folder is NOT (always content-type-driven)
 	monitored?: boolean;
 	searchNow?: boolean;
 }
@@ -38,8 +38,26 @@ export interface AddResult {
 	managed?: boolean;
 	arrId?: number;
 	searchTriggered?: boolean;
+	gated?: boolean; // large series held for the operator's approval (added unmonitored + tagged)
+	sizeText?: string; // "5 seasons · 60 episodes" when gated
 	error?: string;
 	status?: number;
+}
+
+const GATED_TAG = 'nd-gated';
+
+/** Ensure the "nd-gated" tag exists on the service and return its id (for held-for-approval series). */
+async function gatedTagId(service: Service): Promise<number | undefined> {
+	const r = await callUpstream(service, '/api/v3/tag');
+	if (r.ok && Array.isArray(r.json)) {
+		const existing = r.json.find((t) => get(t, 'label') === GATED_TAG);
+		if (existing) return num(get(existing, 'id'));
+	}
+	const c = await callUpstream(service, '/api/v3/tag', {
+		method: 'POST',
+		body: { label: GATED_TAG }
+	});
+	return c.ok ? num(get(c.json, 'id')) : undefined;
 }
 
 async function firstRootFolder(service: Service): Promise<string | undefined> {
@@ -86,22 +104,49 @@ async function defaultQualityProfile(service: Service): Promise<number | undefin
 export interface QualityProfileOption {
 	id: number;
 	name: string;
+	label: string; // human-friendly label ('4K', '1080p / HD', 'Anime (1080p Remux)', 'Any')
 }
-/** Quality profiles the user can pick from when adding, plus the recommended default. */
+
+/** Map a raw arr profile name to a plain label a casual user understands. */
+function profileLabel(name: string): string {
+	if (/anime/i.test(name)) return /remux/i.test(name) ? 'Anime (1080p Remux)' : 'Anime';
+	if (/\b(2160|4k|uhd)\b/i.test(name)) return /remux/i.test(name) ? '4K Remux' : '4K';
+	if (/remux/i.test(name)) return '1080p Remux';
+	if (/\b(1080|hd)\b/i.test(name)) return '1080p / HD';
+	if (/\b720\b/i.test(name)) return '720p';
+	if (/^\s*any\s*$/i.test(name)) return 'Any / Best Available';
+	return name; // unknown profile → show the raw name
+}
+
+/**
+ * Quality profiles the user can pick from when adding, plus the recommended default and the
+ * READ-ONLY destination folder. Content-type aware: an anime title defaults to the anime profile
+ * and its folder is the anime root — so the picker's default + the "Saving to:" line the app shows
+ * both reflect where the file will actually land. The folder is display-only; the app can never
+ * send it back (addTitle resolves the folder from content type, ignoring any app-supplied path).
+ */
 export async function getProfiles(
-	kind: 'movie' | 'tv'
-): Promise<{ profiles: QualityProfileOption[]; defaultId?: number }> {
+	kind: 'movie' | 'tv',
+	tmdbId?: number
+): Promise<{ profiles: QualityProfileOption[]; defaultId?: number; folder?: string }> {
 	const service: Service = kind === 'tv' ? 'sonarr' : 'radarr';
 	const r = await callUpstream(service, '/api/v3/qualityprofile');
 	if (!r.ok || !Array.isArray(r.json)) return { profiles: [] };
 	const profiles = (r.json as unknown[])
-		.map((p) => ({ id: num(get(p, 'id')) ?? 0, name: profileName(p) }))
+		.map((p) => {
+			const name = profileName(p);
+			return { id: num(get(p, 'id')) ?? 0, name, label: profileLabel(name) };
+		})
 		.filter((p) => p.id && p.name);
-	const defaults = await arrDefaults(service);
-	return {
-		profiles,
-		defaultId: defaults.qualityProfileId ?? (await defaultQualityProfile(service))
-	};
+
+	// content-type routing decides BOTH the default profile and the folder the user sees
+	const anime = await isAnimeTitle(kind, tmdbId);
+	const regular = await arrDefaults(service);
+	const dest = anime ? await animeDestination(service) : regular;
+	const defaultId =
+		dest.qualityProfileId ?? regular.qualityProfileId ?? (await defaultQualityProfile(service));
+	const folder = dest.rootFolderPath ?? regular.rootFolderPath;
+	return { profiles, defaultId, folder };
 }
 
 /** Anime = Animation genre (16) + Japanese origin (lang `ja` or `JP`) — excludes Western cartoons. */
@@ -176,15 +221,14 @@ export async function addTitle(opts: AddOpts): Promise<AddResult> {
 
 	// Route by content type: anime (Japanese animation) → the arr's anime folder + anime profile;
 	// everything else → the regular-instance default from Jellyseerr (regular TV → /tv, not /anime).
-	// The folder always follows the content type; an explicit picked profile still overrides the profile.
+	// HARD INVARIANT: the folder ALWAYS follows content type — the app cannot supply rootFolderPath.
+	// So "One Piece Film Red in 4K" lands in /anime-movies (profile overridden to 4K, folder still
+	// anime). Only the PROFILE is user-overridable (opts.qualityProfileId).
 	const anime = await isAnimeTitle(opts.kind, opts.tmdbId);
 	const regular = await arrDefaults(service);
 	const dest = anime ? await animeDestination(service) : regular;
 	const rootFolderPath =
-		opts.rootFolderPath ??
-		dest.rootFolderPath ??
-		regular.rootFolderPath ??
-		(await firstRootFolder(service));
+		dest.rootFolderPath ?? regular.rootFolderPath ?? (await firstRootFolder(service));
 	const qualityProfileId =
 		opts.qualityProfileId ??
 		dest.qualityProfileId ??
@@ -194,8 +238,23 @@ export async function addTitle(opts: AddOpts): Promise<AddResult> {
 		return { ok: false, error: 'no_root_folder_or_profile', status: 500 };
 	}
 
-	const monitored = opts.monitored ?? true;
-	const search = opts.searchNow ?? false; // never auto-grab unless explicitly asked
+	// TV storage gate: hold large multi-season series for the operator's approval. Add them
+	// UNMONITORED + tagged `nd-gated` + no search, so nothing grabs until the operator approves.
+	let gated = false;
+	let sizeText: string | undefined;
+	let gateTagIds: number[] | undefined;
+	if (opts.kind === 'tv' && opts.tmdbId) {
+		const size = await seriesSize(opts.tmdbId);
+		if (shouldGate('tv', size) && size) {
+			gated = true;
+			sizeText = sizeSummary(size);
+			const tid = await gatedTagId('sonarr');
+			if (tid !== undefined) gateTagIds = [tid];
+		}
+	}
+
+	const monitored = gated ? false : (opts.monitored ?? true);
+	const search = gated ? false : (opts.searchNow ?? false); // never auto-grab unless explicitly asked
 
 	// The arr POST needs the FULL object (title/images/titleSlug) — a bare {tmdbId} throws a
 	// NullReferenceException in FileNameBuilder. So look the title up, then merge add fields.
@@ -244,7 +303,9 @@ export async function addTitle(opts: AddOpts): Promise<AddResult> {
 			? { minimumAvailability: 'released', addOptions: { searchForMovie: search } }
 			: { seasonFolder: true, addOptions: { searchForMissingEpisodes: search, monitor: 'all' } }),
 		// anime series use absolute episode numbering — tell Sonarr so parsing/matching is correct
-		...(anime && !isMovie ? { seriesType: 'anime' } : {})
+		...(anime && !isMovie ? { seriesType: 'anime' } : {}),
+		// gated series carry the nd-gated tag so the approval surface can find + release them
+		...(gateTagIds ? { tags: gateTagIds } : {})
 	};
 
 	const r = await callUpstream(service, path, { method: 'POST', body });
@@ -261,6 +322,8 @@ export async function addTitle(opts: AddOpts): Promise<AddResult> {
 		key,
 		managed: true,
 		arrId: num(get(r.json, 'id')),
-		searchTriggered: search // the 201 is NOT "download done" — the arr searches async
+		searchTriggered: search, // the 201 is NOT "download done" — the arr searches async
+		gated,
+		sizeText
 	};
 }

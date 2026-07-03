@@ -30,3 +30,4 @@ vite.config.ts.timestamp-*
 # Data
 data/*.db
 data/*.jsonl
+data/*.json

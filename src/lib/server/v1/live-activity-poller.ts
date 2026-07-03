@@ -1,0 +1,129 @@
+// NASDOOM BFF — Live Activity poller.
+//
+// Keeps the Dynamic Island / lock-screen download activity truthful when the app is CLOSED: polls
+// the real queue and pushes `update` ticks (priority 5) to the activity's push token, ends it with
+// a brief "Done" frame when the download finishes, and (iOS 17.2+) push-STARTS the Island if a
+// download begins while the app is fully closed. Self-gates until APNs + a token are present.
+
+import { getQueue } from './queue';
+import {
+	apnsConfigured,
+	activityUpdateToken,
+	activityStartToken,
+	sendLiveActivity,
+	registerActivityToken
+} from './apns';
+import type { QueueItem } from './types';
+
+const G = globalThis as unknown as { __ndLAPoller?: boolean };
+const POLL_MS = 20_000;
+
+let lastTitle = '';
+let startedForId: string | null = null; // dedup push-to-start so we don't re-fire per tick
+
+/** Map the BFF granular stage → the SAME label + phase the app's Stage enum shows. */
+function stageMeta(stage: string): { label: string; phase: number } {
+	switch (stage) {
+		case 'downloading':
+			return { label: 'Downloading', phase: 0 };
+		case 'verifying':
+			return { label: 'Verifying', phase: 1 };
+		case 'repairing':
+			return { label: 'Repairing', phase: 1 };
+		case 'extracting':
+			return { label: 'Extracting', phase: 1 };
+		case 'moving':
+			return { label: 'Moving', phase: 1 };
+		case 'importpending':
+			return { label: 'Import queued', phase: 2 };
+		case 'importing':
+			return { label: 'Importing', phase: 2 };
+		case 'done':
+			return { label: 'Done', phase: 3 };
+		case 'paused':
+			return { label: 'Paused', phase: 0 };
+		case 'failed':
+			return { label: 'Failed', phase: 0 };
+		default:
+			return { label: 'Downloading', phase: 0 };
+	}
+}
+
+function etaText(sec?: number | null): string | undefined {
+	if (!sec || sec <= 0) return undefined;
+	const h = Math.floor(sec / 3600);
+	const m = Math.floor((sec % 3600) / 60);
+	const s = sec % 60;
+	if (h) return `${h}h ${m}m`;
+	if (m) return `${m}m ${s}s`;
+	return `${s}s`;
+}
+
+const isActive = (i: QueueItem) =>
+	i.stage !== 'done' && i.stage !== 'failed' && i.stage !== 'paused';
+
+/** Content-state — keys MUST match the Swift DownloadActivityAttributes.ContentState exactly. */
+function contentStateFor(primary: QueueItem, activeCount: number, done = false) {
+	const meta = stageMeta(done ? 'done' : (primary.stage ?? 'downloading'));
+	const more = activeCount - 1;
+	return {
+		title: primary.title,
+		stage: meta.label,
+		progress: done ? 1 : primary.progress,
+		etaText: done ? undefined : etaText(primary.etaSeconds),
+		detailText: more > 0 ? `+${more} more` : undefined,
+		phaseIndex: meta.phase,
+		isDone: done
+	};
+}
+
+async function tick(): Promise<void> {
+	if (!apnsConfigured()) return;
+	const updateTok = activityUpdateToken();
+	const startTok = activityStartToken();
+	if (!updateTok && !startTok) return; // no app has registered a token yet
+
+	const q = await getQueue();
+	const active = q.items.filter(isActive);
+	const primary = active.sort(
+		(a, b) =>
+			stageMeta(b.stage ?? '').phase - stageMeta(a.stage ?? '').phase || b.progress - a.progress
+	)[0];
+
+	if (primary) {
+		lastTitle = primary.title;
+		if (updateTok) {
+			await sendLiveActivity(updateTok, 'update', contentStateFor(primary, active.length), {
+				staleSeconds: 90
+			});
+		} else if (startTok && startedForId !== primary.id) {
+			// no running activity but the app is closed → push-START the Island.
+			startedForId = primary.id;
+			await sendLiveActivity(startTok, 'start', contentStateFor(primary, active.length), {
+				attributes: { downloadId: primary.id, name: 'NASDOOM download' },
+				alert: { title: 'Downloading', body: `${primary.title} — tracking in the Dynamic Island` }
+			});
+		}
+	} else {
+		// nothing active → end the activity with a brief Done frame, then reset.
+		startedForId = null;
+		if (updateTok) {
+			await sendLiveActivity(
+				updateTok,
+				'end',
+				{ title: lastTitle || 'Download', stage: 'Done', progress: 1, phaseIndex: 3, isDone: true },
+				{ dismissSeconds: 30 }
+			);
+			registerActivityToken('update', null);
+		}
+	}
+}
+
+export function startLiveActivityPoller(): void {
+	if (G.__ndLAPoller) return;
+	G.__ndLAPoller = true;
+	setInterval(() => {
+		tick().catch((e) => console.error('[la-poller]', e instanceof Error ? e.message : e));
+	}, POLL_MS).unref();
+	console.log('[la-poller] started');
+}

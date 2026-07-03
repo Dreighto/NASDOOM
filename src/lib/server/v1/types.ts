@@ -37,7 +37,13 @@ export type ServiceId =
 	| 'sabnzbd'
 	| 'nzbget'
 	| 'tautulli'
-	| 'jellyseerr';
+	| 'jellyseerr'
+	| 'adguard'
+	| 'uptimekuma'
+	| 'gotify'
+	| 'glances'
+	| 'scrutiny'
+	| 'portainer';
 
 export interface ServiceHealth {
 	id: ServiceId;
@@ -82,6 +88,10 @@ export interface QueueItem {
 	source: QueueSource;
 	title: string;
 	status: QueueStatus;
+	/** granular pipeline stage for transparency (drives the live timeline): 'downloading' |
+	 *  'verifying' | 'repairing' | 'extracting' | 'moving' | 'importpending' | 'importing' |
+	 *  'queued' | 'paused' | 'done' | 'failed'. `status` stays coarse for back-compat. */
+	stage?: string;
 	/** 0..1 */
 	progress: number;
 	sizeBytes?: number;
@@ -91,4 +101,6 @@ export interface QueueItem {
 	/** SAB/NZBGet only; arr-import has no priority handle */
 	priority?: number | null;
 	canSpeedCap: false;
+	/** poster art (from the arr's series/movie images) so the queue + Live Activity can show the title */
+	poster?: string;
 }

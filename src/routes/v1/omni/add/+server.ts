@@ -1,5 +1,7 @@
 // POST /v1/omni/add — add a Title to Radarr/Sonarr (monitor + optional auto-grab).
-// Body: { kind:'movie'|'tv', tmdbId?, tvdbId?, qualityProfileId?, rootFolderPath?, monitored?, searchNow? }
+// Body: { kind:'movie'|'tv', tmdbId?, tvdbId?, qualityProfileId?, monitored?, searchNow? }
+// The folder is NOT accepted from the client — it always follows content type (anime→anime
+// folder) in addTitle. Only the quality PROFILE is user-overridable.
 // 409 if already managed (don't double-drive). 201-from-arr is NOT "download done" — the
 // arr searches async; searchTriggered reports whether we asked it to.
 
@@ -19,15 +21,22 @@ export const POST: RequestHandler = async ({ request }) => {
 		return jsonError('bad_kind', "kind must be 'movie' or 'tv'", 400);
 	}
 
-	// strict coercion: never let a string 'false' / non-numeric id slip through and trigger a grab
-	const numOrUndef = (v: unknown): number | undefined =>
-		Number.isFinite(Number(v)) ? Number(v) : undefined;
+	// strict coercion: never let a string 'false' / non-numeric id slip through and trigger a grab.
+	// Ids are always positive, so null/0/negative all mean "not provided" — critically, Number(null)
+	// is 0 (finite!), so a client sending qualityProfileId:null (an unset override) would otherwise
+	// coerce to 0 and, via `opts.qualityProfileId ?? ...` in addTitle (?? keeps 0), wrongly resolve
+	// the profile to 0 → no_root_folder_or_profile. Guard null/empty and require > 0.
+	const numOrUndef = (v: unknown): number | undefined => {
+		if (v === null || v === undefined || v === '') return undefined;
+		const n = Number(v);
+		return Number.isFinite(n) && n > 0 ? n : undefined;
+	};
 	const opts: AddOpts = {
 		kind: raw.kind,
 		tmdbId: numOrUndef(raw.tmdbId),
 		tvdbId: numOrUndef(raw.tvdbId),
 		qualityProfileId: numOrUndef(raw.qualityProfileId),
-		rootFolderPath: typeof raw.rootFolderPath === 'string' ? raw.rootFolderPath : undefined,
+		// rootFolderPath is intentionally NOT read — folder always follows content type (see addTitle)
 		monitored: raw.monitored === undefined ? true : raw.monitored === true, // default true; strict otherwise
 		searchNow: raw.searchNow === true // download trigger: ONLY on explicit boolean true, never a loose value
 	};

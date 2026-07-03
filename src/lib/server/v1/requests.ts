@@ -9,8 +9,103 @@
 // so each is enriched from /api/v1/{movie|tv}/{tmdbId} (TMDB, cached by Jellyseerr).
 
 import { callUpstream } from './upstream';
+import { sizeSummary } from './gate';
 
 const TMDB_IMG = 'https://image.tmdb.org/t/p/w500';
+
+const arrPoster = (images: unknown): string | undefined => {
+	if (!Array.isArray(images)) return undefined;
+	const p = images.find((im) => str(get(im, 'coverType')) === 'poster');
+	return str(get(p, 'remoteUrl'));
+};
+
+const GATED_TAG = 'nd-gated';
+async function ndGatedTagId(): Promise<number | undefined> {
+	const r = await callUpstream('sonarr', '/api/v3/tag');
+	if (r.ok && Array.isArray(r.json)) {
+		const t = r.json.find((x) => get(x, 'label') === GATED_TAG);
+		return t ? num(get(t, 'id')) : undefined;
+	}
+	return undefined;
+}
+
+/** Locally-gated Sonarr series (held unmonitored + tagged) surfaced as approval-needing requests. */
+export async function listGatedSeries(): Promise<RequestItem[]> {
+	const tagId = await ndGatedTagId();
+	if (tagId === undefined) return [];
+	const r = await callUpstream('sonarr', '/api/v3/series');
+	if (!r.ok || !Array.isArray(r.json)) return [];
+	return (r.json as unknown[])
+		.filter((s) => {
+			const tags = get(s, 'tags');
+			return Array.isArray(tags) && tags.some((t) => num(t) === tagId);
+		})
+		.map((s): RequestItem => {
+			const stats = get(s, 'statistics');
+			const size = {
+				seasons: num(get(stats, 'seasonCount')) ?? 0,
+				episodes: num(get(stats, 'episodeCount')) ?? 0
+			};
+			const arrId = num(get(s, 'id')) ?? 0;
+			return {
+				id: arrId,
+				gatedArrId: arrId,
+				requestedBy: 'You',
+				kind: 'tv',
+				tmdbId: num(get(s, 'tmdbId')) ?? 0,
+				title: str(get(s, 'title')) ?? 'Series',
+				year: num(get(s, 'year')),
+				poster: arrPoster(get(s, 'images')),
+				state: 'needs_approval',
+				stateLabel: `Needs your approval · ${sizeSummary(size)}`,
+				source: 'manual',
+				sizeText: sizeSummary(size)
+			};
+		});
+}
+
+/** Approve (monitor + search) or decline (delete) a locally-gated Sonarr series. */
+export async function releaseGated(
+	arrId: number,
+	action: 'approve' | 'decline'
+): Promise<{ ok: boolean }> {
+	if (action === 'decline') {
+		const r = await callUpstream('sonarr', `/api/v3/series/${arrId}`, {
+			method: 'DELETE',
+			query: { deleteFiles: 'true' }
+		});
+		return { ok: r.ok };
+	}
+	const s = await callUpstream('sonarr', `/api/v3/series/${arrId}`);
+	if (!s.ok || !s.json) return { ok: false };
+	const tagId = await ndGatedTagId();
+	const cur = s.json as Record<string, unknown>;
+	const tags = (Array.isArray(get(cur, 'tags')) ? (get(cur, 'tags') as unknown[]) : [])
+		.map((t) => num(t))
+		.filter((t): t is number => t !== undefined && t !== tagId);
+	// seasons were already monitored at add time (addOptions.monitor:'all'); only flip the series
+	// flag + drop the gated tag — rewriting the seasons array trips Sonarr's PUT validation.
+	const body = { ...cur, monitored: true, tags };
+	const upd = await callUpstream('sonarr', `/api/v3/series/${arrId}`, { method: 'PUT', body });
+	if (!upd.ok) return { ok: false };
+	// monitor every episode, then kick a full search so the approved series actually grabs
+	const eps = await callUpstream('sonarr', '/api/v3/episode', {
+		query: { seriesId: String(arrId) }
+	});
+	if (eps.ok && Array.isArray(eps.json)) {
+		const ids = eps.json.map((e) => num(get(e, 'id'))).filter((n): n is number => n !== undefined);
+		if (ids.length)
+			await callUpstream('sonarr', '/api/v3/episode/monitor', {
+				method: 'PUT',
+				body: { episodeIds: ids, monitored: true }
+			});
+	}
+	await callUpstream('sonarr', '/api/v3/command', {
+		method: 'POST',
+		body: { name: 'SeriesSearch', seriesId: arrId }
+	});
+	return { ok: true };
+}
 
 const get = (o: unknown, k: string): unknown =>
 	o && typeof o === 'object' ? (o as Record<string, unknown>)[k] : undefined;
@@ -51,6 +146,8 @@ export interface RequestItem {
 	progress?: number; // 0..1 while downloading
 	plexUrl?: string;
 	since?: string;
+	gatedArrId?: number; // set when this is a locally-gated Sonarr series held for approval
+	sizeText?: string; // "5 seasons · 60 episodes" — the storage stakes on the approval card
 }
 
 export interface RequestsResponse {
@@ -65,18 +162,26 @@ export interface RequestsResponse {
 function deriveState(
 	reqStatus: number | undefined,
 	mediaStatus: number | undefined,
-	releaseInFuture: boolean
+	releaseInFuture: boolean,
+	hasActiveDownload: boolean,
+	autoApproved: boolean
 ): { state: ReqState; label: string } {
+	// Awaiting the operator's approval — say so plainly, and flag auto-approved items so an
+	// item that skipped the operator never reads as something they sanctioned.
 	if (reqStatus === 1) return { state: 'needs_approval', label: 'Needs your approval' };
 	if (reqStatus === 3) return { state: 'declined', label: 'Declined' };
 	if (mediaStatus === 5) return { state: 'available', label: 'Ready to watch' };
 	if (mediaStatus === 4) return { state: 'partial', label: 'Partly available' };
-	// approved but not yet available — split the two flagship concierge cases (D2a): a title
-	// that isn't out yet auto-grabs on release; otherwise it's actively being fetched.
 	if (releaseInFuture)
-		return { state: 'awaiting_release', label: 'Not out yet — grabs on release' };
-	if (mediaStatus === 3) return { state: 'downloading', label: 'On its way' };
-	return { state: 'processing', label: 'Being set up' };
+		return { state: 'awaiting_release', label: 'Not out yet · grabs on release' };
+	// Approved (by the operator or auto) but nothing has arrived yet. Only say "Downloading" when a
+	// download is genuinely in flight; otherwise it's still being searched for — never claim it's
+	// "on its way" when nothing is actually moving.
+	const approvedNote = autoApproved ? ' · auto-approved' : '';
+	if (hasActiveDownload) return { state: 'downloading', label: `Downloading${approvedNote}` };
+	if (mediaStatus === 3)
+		return { state: 'processing', label: `Searching for a release${approvedNote}` };
+	return { state: 'processing', label: `Approved · setting up${approvedNote}` };
 }
 
 // downloadStatus is an array of in-flight downloads (4k-aware field passed in); coarse progress
@@ -127,10 +232,13 @@ export async function getRequests(opts: {
 			? (countR.value.json as Record<string, number>)
 			: {};
 
+	// locally-gated series are held in Sonarr, not Jellyseerr — show them even if Jellyseerr is down
+	const gated = await listGatedSeries().catch(() => [] as RequestItem[]);
+
 	const results =
 		listR.status === 'fulfilled' && listR.value.ok ? get(listR.value.json, 'results') : undefined;
 	// ok:false means the list upstream was unreachable/bad — distinct from a genuine empty list
-	if (!Array.isArray(results)) return { generatedAt, ok: false, counts, requests: [] };
+	if (!Array.isArray(results)) return { generatedAt, ok: false, counts, requests: gated };
 
 	const today = new Date().toISOString().slice(0, 10);
 
@@ -156,7 +264,15 @@ export async function getRequests(opts: {
 
 			const mediaStatus = num(get(media, is4k ? 'status4k' : 'status'));
 			const releaseInFuture = !!meta.releaseDate && meta.releaseDate.slice(0, 10) > today;
-			const { state, label } = deriveState(num(get(x, 'status')), mediaStatus, releaseInFuture);
+			const dp = downloadProgress(get(media, is4k ? 'downloadStatus4k' : 'downloadStatus'));
+			const autoApproved = get(x, 'isAutoRequest') === true;
+			const { state, label } = deriveState(
+				num(get(x, 'status')),
+				mediaStatus,
+				releaseInFuture,
+				dp !== undefined,
+				autoApproved
+			);
 
 			return {
 				id: num(get(x, 'id')) ?? 0,
@@ -166,7 +282,7 @@ export async function getRequests(opts: {
 				...meta,
 				state,
 				stateLabel: label,
-				source: get(x, 'isAutoRequest') === true ? 'auto' : 'manual',
+				source: autoApproved ? 'auto' : 'manual',
 				progress:
 					state === 'downloading'
 						? downloadProgress(get(media, is4k ? 'downloadStatus4k' : 'downloadStatus'))
@@ -177,7 +293,8 @@ export async function getRequests(opts: {
 		})
 	);
 
-	return { generatedAt, ok: true, counts, requests };
+	// gated approvals lead — they're the ones needing the operator's attention
+	return { generatedAt, ok: true, counts, requests: [...gated, ...requests] };
 }
 
 // ── actions ──────────────────────────────────────────────────────────────────

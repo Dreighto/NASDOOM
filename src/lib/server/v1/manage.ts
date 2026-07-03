@@ -46,6 +46,22 @@ export interface ManagedFile {
 	sizeText: string;
 	relativePath?: string;
 }
+export interface ManagedSeason {
+	seasonNumber: number;
+	monitored: boolean;
+	episodeCount: number;
+	episodeFileCount: number;
+}
+export interface ManagedEpisode {
+	id: number;
+	seasonNumber: number;
+	episodeNumber: number;
+	absoluteEpisodeNumber?: number;
+	title?: string;
+	monitored: boolean;
+	hasFile: boolean;
+	airDateUtc?: string;
+}
 export interface ManagedItem {
 	arrId?: number;
 	title?: string;
@@ -53,6 +69,10 @@ export interface ManagedItem {
 	qualityProfileId?: number;
 	hasFile: boolean;
 	files: ManagedFile[];
+	// TV/anime only:
+	seriesType?: string; // 'standard' | 'daily' | 'anime'
+	seasonFolder?: boolean;
+	seasons?: ManagedSeason[];
 }
 export interface ReleaseOption {
 	grabId: string;
@@ -100,6 +120,59 @@ async function movieIdByTmdb(tmdbId: number): Promise<number | undefined> {
 	return undefined;
 }
 
+/** Sonarr has no tmdbId filter on /series — fetch the list and match on the tmdbId field. */
+async function seriesRecordByTmdb(tmdbId: number): Promise<Record<string, unknown> | undefined> {
+	const r = await callUpstream('sonarr', '/api/v3/series');
+	if (!r.ok || !Array.isArray(r.json)) return undefined;
+	const hit = (r.json as unknown[]).find((s) => num(get(s, 'tmdbId')) === tmdbId);
+	return hit && typeof hit === 'object' ? (hit as Record<string, unknown>) : undefined;
+}
+
+/** The arr id + service for either kind, resolved from tmdbId. */
+async function arrRef(
+	kind: 'movie' | 'tv',
+	tmdbId: number
+): Promise<{ service: ServiceId; arrId: number } | undefined> {
+	if (kind === 'movie') {
+		const id = await movieIdByTmdb(tmdbId);
+		return id ? { service: 'radarr', arrId: id } : undefined;
+	}
+	const rec = await seriesRecordByTmdb(tmdbId);
+	const id = num(get(rec, 'id'));
+	return id ? { service: 'sonarr', arrId: id } : undefined;
+}
+
+function toManagedSeason(s: unknown): ManagedSeason {
+	const stats = get(s, 'statistics');
+	return {
+		seasonNumber: num(get(s, 'seasonNumber')) ?? 0,
+		monitored: get(s, 'monitored') === true,
+		episodeCount: num(get(stats, 'totalEpisodeCount')) ?? num(get(stats, 'episodeCount')) ?? 0,
+		episodeFileCount: num(get(stats, 'episodeFileCount')) ?? 0
+	};
+}
+
+/** TV/anime library item — series-level state + per-season monitor/count summary. */
+async function getManagedTv(tmdbId: number): Promise<ManagedItem | null> {
+	const rec = await seriesRecordByTmdb(tmdbId);
+	if (!rec) return null;
+	const seasons = arr(get(rec, 'seasons'))
+		.map(toManagedSeason)
+		.sort((a, b) => a.seasonNumber - b.seasonNumber);
+	const stats = get(rec, 'statistics');
+	return {
+		arrId: num(get(rec, 'id')),
+		title: str(get(rec, 'title')),
+		monitored: get(rec, 'monitored') === true,
+		qualityProfileId: num(get(rec, 'qualityProfileId')),
+		hasFile: (num(get(stats, 'episodeFileCount')) ?? 0) > 0,
+		files: [],
+		seriesType: str(get(rec, 'seriesType')),
+		seasonFolder: get(rec, 'seasonFolder') === true,
+		seasons
+	};
+}
+
 function toManagedFile(f: unknown): ManagedFile {
 	const mi = get(f, 'mediaInfo');
 	const size = num(get(f, 'size')) ?? 0;
@@ -123,7 +196,7 @@ export async function getManaged(
 	kind: 'movie' | 'tv',
 	tmdbId: number
 ): Promise<ManagedItem | null> {
-	if (kind !== 'movie') return null; // TV is per-episode; not yet
+	if (kind === 'tv') return getManagedTv(tmdbId);
 	const arrId = await movieIdByTmdb(tmdbId);
 	if (!arrId) return null;
 	const m = await callUpstream('radarr', `/api/v3/movie/${arrId}`);
@@ -203,38 +276,161 @@ export async function searchReleases(
 	return { releases, context };
 }
 
+/** arr resource path for a title: Radarr /movie/{id} or Sonarr /series/{id}. */
+const arrItemPath = (service: ServiceId, arrId: number): string =>
+	service === 'sonarr' ? `/api/v3/series/${arrId}` : `/api/v3/movie/${arrId}`;
+
+/**
+ * Read-modify-write a title record (both arrs require the FULL object on PUT). Patches the fields
+ * in `changes` onto the current record and writes it back. Works for movie AND TV.
+ */
+async function patchTitle(
+	kind: 'movie' | 'tv',
+	tmdbId: number,
+	changes: Record<string, unknown>
+): Promise<{ ok: boolean; error?: string }> {
+	const ref = await arrRef(kind, tmdbId);
+	if (!ref) return { ok: false, error: 'not_managed' };
+	const path = arrItemPath(ref.service, ref.arrId);
+	const cur = await callUpstream(ref.service, path);
+	if (!cur.ok || typeof cur.json !== 'object' || cur.json === null)
+		return { ok: false, error: 'fetch_failed' };
+	const body = { ...(cur.json as Record<string, unknown>), ...changes };
+	const r = await callUpstream(ref.service, path, { method: 'PUT', body });
+	return { ok: r.ok, error: r.ok ? undefined : (r.error ?? 'update_failed') };
+}
+
 /** Change a title's quality profile (Read/Apply — picks from existing profiles, never authors one). */
-export async function setQualityProfile(
+export function setQualityProfile(
 	kind: 'movie' | 'tv',
 	tmdbId: number,
 	qualityProfileId: number
 ): Promise<{ ok: boolean; error?: string }> {
-	if (kind !== 'movie') return { ok: false, error: 'tv_not_supported' };
-	const arrId = await movieIdByTmdb(tmdbId);
-	if (!arrId) return { ok: false, error: 'not_managed' };
-	const m = await callUpstream('radarr', `/api/v3/movie/${arrId}`);
-	if (!m.ok || typeof m.json !== 'object' || m.json === null)
-		return { ok: false, error: 'fetch_failed' };
-	const body = { ...(m.json as Record<string, unknown>), qualityProfileId };
-	const r = await callUpstream('radarr', `/api/v3/movie/${arrId}`, { method: 'PUT', body });
-	return { ok: r.ok, error: r.ok ? undefined : (r.error ?? 'update_failed') };
+	return patchTitle(kind, tmdbId, { qualityProfileId });
 }
 
-/** Toggle monitoring on a title. */
-export async function setMonitored(
+/** Toggle monitoring on a title (movie or whole series). */
+export function setMonitored(
 	kind: 'movie' | 'tv',
 	tmdbId: number,
 	monitored: boolean
 ): Promise<{ ok: boolean; error?: string }> {
-	if (kind !== 'movie') return { ok: false, error: 'tv_not_supported' };
-	const arrId = await movieIdByTmdb(tmdbId);
-	if (!arrId) return { ok: false, error: 'not_managed' };
-	const m = await callUpstream('radarr', `/api/v3/movie/${arrId}`);
-	if (!m.ok || typeof m.json !== 'object' || m.json === null)
+	return patchTitle(kind, tmdbId, { monitored });
+}
+
+/** Set Sonarr series type — 'standard' | 'daily' | 'anime' (anime = absolute numbering + matching). */
+export function setSeriesType(
+	tmdbId: number,
+	seriesType: string
+): Promise<{ ok: boolean; error?: string }> {
+	if (!['standard', 'daily', 'anime'].includes(seriesType))
+		return Promise.resolve({ ok: false, error: 'bad_series_type' });
+	return patchTitle('tv', tmdbId, { seriesType });
+}
+
+/** Toggle a single season's monitoring (flips the seasons[] entry, cascades to its episodes). */
+export async function setSeasonMonitored(
+	tmdbId: number,
+	seasonNumber: number,
+	monitored: boolean
+): Promise<{ ok: boolean; error?: string }> {
+	const ref = await arrRef('tv', tmdbId);
+	if (!ref) return { ok: false, error: 'not_managed' };
+	const path = arrItemPath('sonarr', ref.arrId);
+	const cur = await callUpstream('sonarr', path);
+	if (!cur.ok || typeof cur.json !== 'object' || cur.json === null)
 		return { ok: false, error: 'fetch_failed' };
-	const body = { ...(m.json as Record<string, unknown>), monitored };
-	const r = await callUpstream('radarr', `/api/v3/movie/${arrId}`, { method: 'PUT', body });
+	const rec = cur.json as Record<string, unknown>;
+	const seasons = arr(get(rec, 'seasons')).map((s) => {
+		if (num(get(s, 'seasonNumber')) === seasonNumber)
+			return { ...(s as Record<string, unknown>), monitored };
+		return s;
+	});
+	const r = await callUpstream('sonarr', path, {
+		method: 'PUT',
+		body: { ...rec, seasons }
+	});
 	return { ok: r.ok, error: r.ok ? undefined : (r.error ?? 'update_failed') };
+}
+
+/** Episodes for one season (lazy — only fetched when a season row is expanded). */
+export async function getEpisodes(
+	tmdbId: number,
+	seasonNumber: number
+): Promise<ManagedEpisode[] | null> {
+	const ref = await arrRef('tv', tmdbId);
+	if (!ref) return null;
+	const r = await callUpstream('sonarr', '/api/v3/episode', {
+		query: { seriesId: String(ref.arrId), seasonNumber: String(seasonNumber) }
+	});
+	if (!r.ok || !Array.isArray(r.json)) return [];
+	return (r.json as unknown[])
+		.map((e) => ({
+			id: num(get(e, 'id')) ?? 0,
+			seasonNumber: num(get(e, 'seasonNumber')) ?? 0,
+			episodeNumber: num(get(e, 'episodeNumber')) ?? 0,
+			absoluteEpisodeNumber: num(get(e, 'absoluteEpisodeNumber')),
+			title: str(get(e, 'title')),
+			monitored: get(e, 'monitored') === true,
+			hasFile: get(e, 'hasFile') === true,
+			airDateUtc: str(get(e, 'airDateUtc'))
+		}))
+		.sort((a, b) => a.episodeNumber - b.episodeNumber);
+}
+
+/** Toggle monitoring on specific episodes (the one dedicated Sonarr monitor endpoint). */
+export async function setEpisodeMonitored(
+	episodeIds: number[],
+	monitored: boolean
+): Promise<{ ok: boolean; error?: string }> {
+	if (!episodeIds.length) return { ok: false, error: 'no_episodes' };
+	const r = await callUpstream('sonarr', '/api/v3/episode/monitor', {
+		method: 'PUT',
+		body: { episodeIds, monitored }
+	});
+	return { ok: r.ok, error: r.ok ? undefined : (r.error ?? 'update_failed') };
+}
+
+/** Kick an indexer search — whole season or specific episodes (Trigger, async in Sonarr). */
+export async function searchTv(
+	tmdbId: number,
+	opts: { seasonNumber?: number; episodeIds?: number[] }
+): Promise<{ ok: boolean; error?: string }> {
+	const ref = await arrRef('tv', tmdbId);
+	if (!ref) return { ok: false, error: 'not_managed' };
+	let body: Record<string, unknown>;
+	if (opts.episodeIds?.length) {
+		body = { name: 'EpisodeSearch', episodeIds: opts.episodeIds };
+	} else if (opts.seasonNumber !== undefined) {
+		body = { name: 'SeasonSearch', seriesId: ref.arrId, seasonNumber: opts.seasonNumber };
+	} else {
+		body = { name: 'SeriesSearch', seriesId: ref.arrId };
+	}
+	const r = await callUpstream('sonarr', '/api/v3/command', { method: 'POST', body });
+	return { ok: r.ok, error: r.ok ? undefined : (r.error ?? 'search_failed') };
+}
+
+/**
+ * Two-toggle title delete (the ONLY delete path — never raw Plex). Removes the movie/series from the
+ * arr, optionally deleting files from disk and/or adding an import exclusion so it won't re-grab.
+ */
+export async function deleteTitle(
+	kind: 'movie' | 'tv',
+	tmdbId: number,
+	deleteFiles: boolean,
+	addImportExclusion: boolean
+): Promise<{ ok: boolean; error?: string }> {
+	const ref = await arrRef(kind, tmdbId);
+	if (!ref) return { ok: false, error: 'not_managed' };
+	const path = arrItemPath(ref.service, ref.arrId);
+	const r = await callUpstream(ref.service, path, {
+		method: 'DELETE',
+		query: {
+			deleteFiles: String(deleteFiles),
+			addImportExclusion: String(addImportExclusion)
+		}
+	});
+	return { ok: r.ok, error: r.ok ? undefined : (r.error ?? 'delete_failed') };
 }
 
 /** Manually grab a chosen release (overrides Radarr's profile/upgrade rejections). */
@@ -261,4 +457,97 @@ export async function deleteFile(
 	if (!exists.ok) return { ok: false, error: 'file_not_found' };
 	const r = await callUpstream(svcFor(kind), path, { method: 'DELETE' });
 	return { ok: r.ok, error: r.ok ? undefined : (r.error ?? 'delete_failed') };
+}
+
+/** Blocklist the most recent GRABBED release matching a history filter (arr eventType 1). Marking it
+ * failed adds it to the blocklist so the same bad release is never grabbed again. */
+async function blocklistLastGrab(
+	service: ServiceId,
+	filter: Record<string, string>
+): Promise<boolean> {
+	const h = await callUpstream(service, '/api/v3/history', {
+		query: {
+			page: '1',
+			pageSize: '30',
+			sortKey: 'date',
+			sortDirection: 'descending',
+			eventType: '1',
+			...filter
+		}
+	});
+	if (!h.ok) return false;
+	const rec = arr(get(h.json, 'records'))[0];
+	const id = num(get(rec, 'id'));
+	if (id == null) return false;
+	const f = await callUpstream(service, `/api/v3/history/failed/${id}`, { method: 'POST' });
+	return f.ok;
+}
+
+/**
+ * REPLACE a bad release — the plain-language "this one's bad, get me another" action.
+ * For each target it: (1) deletes the current file, (2) blocklists the release that produced it so
+ * the arr won't grab it again, (3) searches for a fresh release. Movie, episode(s), or a season.
+ * Destructive (deletes the file) — the app gates it behind a confirm. Uses ONLY arr file-delete,
+ * never a raw Plex call (canon hard rule).
+ */
+export async function replaceRelease(
+	kind: 'movie' | 'tv',
+	tmdbId: number,
+	opts: { episodeIds?: number[]; seasonNumber?: number } = {}
+): Promise<{ ok: boolean; replaced: number; error?: string }> {
+	const ref = await arrRef(kind, tmdbId);
+	if (!ref) return { ok: false, replaced: 0, error: 'not_managed' };
+
+	if (kind === 'movie') {
+		const filesR = await callUpstream('radarr', '/api/v3/moviefile', {
+			query: { movieId: String(ref.arrId) }
+		});
+		let replaced = 0;
+		if (filesR.ok) {
+			for (const f of arr(filesR.json)) {
+				const fid = num(get(f, 'id'));
+				if (fid != null) {
+					await callUpstream('radarr', `/api/v3/moviefile/${fid}`, { method: 'DELETE' });
+					replaced++;
+				}
+			}
+		}
+		await blocklistLastGrab('radarr', { movieId: String(ref.arrId) });
+		await callUpstream('radarr', '/api/v3/command', {
+			method: 'POST',
+			body: { name: 'MoviesSearch', movieIds: [ref.arrId] }
+		});
+		return { ok: true, replaced };
+	}
+
+	// TV — resolve the target episodes (explicit ids, or every episode in a season that has a file).
+	let episodeIds = opts.episodeIds ?? [];
+	if (!episodeIds.length && opts.seasonNumber !== undefined) {
+		const epR = await callUpstream('sonarr', '/api/v3/episode', {
+			query: { seriesId: String(ref.arrId), seasonNumber: String(opts.seasonNumber) }
+		});
+		if (epR.ok) {
+			episodeIds = arr(epR.json)
+				.filter((e) => get(e, 'hasFile') === true)
+				.map((e) => num(get(e, 'id')))
+				.filter((x): x is number => x != null);
+		}
+	}
+	if (!episodeIds.length) return { ok: false, replaced: 0, error: 'no_target' };
+
+	let replaced = 0;
+	for (const epId of episodeIds) {
+		const epR = await callUpstream('sonarr', `/api/v3/episode/${epId}`);
+		const fileId = num(get(epR.json, 'episodeFileId'));
+		if (fileId && fileId > 0) {
+			await callUpstream('sonarr', `/api/v3/episodefile/${fileId}`, { method: 'DELETE' });
+			replaced++;
+		}
+		await blocklistLastGrab('sonarr', { episodeId: String(epId) });
+	}
+	await callUpstream('sonarr', '/api/v3/command', {
+		method: 'POST',
+		body: { name: 'EpisodeSearch', episodeIds }
+	});
+	return { ok: true, replaced };
 }

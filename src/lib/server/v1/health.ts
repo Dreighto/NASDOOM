@@ -30,7 +30,19 @@ const PROBES: Record<ServiceId, Probe> = {
 	},
 	nzbget: { path: '/jsonrpc/version', detail: (r) => str(get(r, 'result')) },
 	tautulli: { path: '/api/v2', query: { cmd: 'arnold' } },
-	jellyseerr: { path: '/api/v1/status', detail: (r) => str(get(r, 'version')) }
+	jellyseerr: { path: '/api/v1/status', detail: (r) => str(get(r, 'version')) },
+	// AdGuard Home admin status → version + running state.
+	adguard: { path: '/control/status', detail: (r) => str(get(r, 'version')) },
+	// Uptime Kuma has no simple JSON health; /metrics (basic-auth apikey) returns 200 when reachable.
+	uptimekuma: { path: '/metrics' },
+	// Gotify /version is public JSON → version string.
+	gotify: { path: '/version', detail: (r) => str(get(r, 'version')) },
+	// Glances REST — cheap CPU endpoint proves reachability (probe path tuned live once URL is set).
+	glances: { path: '/api/4/cpu' },
+	// Scrutiny health endpoint → { success: true }.
+	scrutiny: { path: '/api/health' },
+	// Portainer status → { Version }.
+	portainer: { path: '/api/status', detail: (r) => str(get(r, 'Version')) }
 };
 
 export async function getHealth(): Promise<HealthResponse> {

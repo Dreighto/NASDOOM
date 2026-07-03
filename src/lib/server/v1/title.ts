@@ -33,6 +33,81 @@ export interface CastMember {
 	profile?: string;
 }
 
+/** Aggregated critic scores (Jellyseerr /ratingscombined → RT + IMDb). Best-effort, may be partial. */
+export interface TitleRatings {
+	rtCritics?: number; // Rotten Tomatoes critics %, 0-100
+	rtAudience?: number; // Rotten Tomatoes audience %, 0-100
+	rtCertified?: boolean; // "Certified Fresh"
+	imdb?: number; // IMDb score, 0-10
+	imdbUrl?: string;
+	rtUrl?: string;
+}
+
+/** A lightweight related-title card for the "More like this" rail. Same identity contract as OMNI. */
+export interface RelatedCard {
+	kind: 'movie' | 'tv';
+	tmdbId: number;
+	title: string;
+	year?: number;
+	poster?: string;
+	inLibrary: boolean;
+}
+
+function relatedFrom(r: unknown): RelatedCard | null {
+	const mt = str(get(r, 'mediaType'));
+	if (mt !== 'movie' && mt !== 'tv') return null;
+	const id = num(get(r, 'id'));
+	if (!id) return null;
+	const status = num(get(get(r, 'mediaInfo'), 'status'));
+	return {
+		kind: mt,
+		tmdbId: id,
+		title: str(get(r, 'title')) ?? str(get(r, 'name')) ?? `#${id}`,
+		year: yearOf(get(r, 'releaseDate')) ?? yearOf(get(r, 'firstAirDate')),
+		poster: img(POSTER, get(r, 'posterPath')),
+		inLibrary: status === 4 || status === 5
+	};
+}
+
+async function fetchRatings(
+	kind: 'movie' | 'tv',
+	tmdbId: number
+): Promise<TitleRatings | undefined> {
+	const r = await callUpstream('jellyseerr', `/api/v1/${kind}/${tmdbId}/ratingscombined`, {
+		timeoutMs: 5000
+	});
+	if (!r.ok || !r.json) return undefined;
+	const rt = get(r.json, 'rt');
+	const imdb = get(r.json, 'imdb');
+	const out: TitleRatings = {
+		rtCritics: num(get(rt, 'criticsScore')),
+		rtAudience: num(get(rt, 'audienceScore')),
+		rtCertified: str(get(rt, 'criticsRating'))?.toLowerCase().includes('certified') || undefined,
+		imdb: num(get(imdb, 'criticsScore')),
+		imdbUrl: str(get(imdb, 'url')),
+		rtUrl: str(get(rt, 'url'))
+	};
+	// return undefined if we got nothing usable
+	if (out.rtCritics == null && out.rtAudience == null && out.imdb == null) return undefined;
+	return out;
+}
+
+async function fetchRelated(kind: 'movie' | 'tv', tmdbId: number): Promise<RelatedCard[]> {
+	// recommendations first (more relevant); fall back to similar if empty
+	for (const kindPath of ['recommendations', 'similar']) {
+		const r = await callUpstream('jellyseerr', `/api/v1/${kind}/${tmdbId}/${kindPath}`, {
+			timeoutMs: 5000
+		});
+		if (!r.ok) continue;
+		const cards = arr(get(r.json, 'results'))
+			.map(relatedFrom)
+			.filter((c): c is RelatedCard => c !== null)
+			.slice(0, 18);
+		if (cards.length) return cards;
+	}
+	return [];
+}
+
 export interface TitleDetail {
 	key: string;
 	kind: 'movie' | 'tv';
@@ -54,6 +129,8 @@ export interface TitleDetail {
 	leadCredit?: string; // director (movie) / creator (tv)
 	trailerKey?: string; // YouTube key
 	ids: { tmdb: number; imdb?: string; tvdb?: number };
+	ratings?: TitleRatings;
+	similar: RelatedCard[];
 	presence: { inLibrary: boolean; managed: boolean };
 	plexRatingKey?: string;
 	plexUrl?: string; // iOS deep link that opens the specific item (not the Plex home)
@@ -105,15 +182,27 @@ export async function getTitle(kind: 'movie' | 'tv', tmdbId: number): Promise<Ti
 	const mediaInfo = get(d, 'mediaInfo');
 	const mediaStatus = num(get(mediaInfo, 'status'));
 
-	// authoritative managed check against the arr (mediaInfo's externalServiceId is unreliable)
-	let managed = false;
-	if (kind === 'movie') {
-		const ex = await callUpstream('radarr', '/api/v3/movie', { query: { tmdbId: String(tmdbId) } });
-		managed = ex.ok && Array.isArray(ex.json) && ex.json.length > 0;
-	} else if (tvdb) {
-		const ex = await callUpstream('sonarr', '/api/v3/series', { query: { tvdbId: String(tvdb) } });
-		managed = ex.ok && Array.isArray(ex.json) && ex.json.length > 0;
-	}
+	// authoritative managed check against the arr (mediaInfo's externalServiceId is unreliable),
+	// run alongside the best-effort ratings + related-titles enrichment so the detail loads in one hop.
+	const managedCheck = async (): Promise<boolean> => {
+		if (kind === 'movie') {
+			const ex = await callUpstream('radarr', '/api/v3/movie', {
+				query: { tmdbId: String(tmdbId) }
+			});
+			return ex.ok && Array.isArray(ex.json) && ex.json.length > 0;
+		} else if (tvdb) {
+			const ex = await callUpstream('sonarr', '/api/v3/series', {
+				query: { tvdbId: String(tvdb) }
+			});
+			return ex.ok && Array.isArray(ex.json) && ex.json.length > 0;
+		}
+		return false;
+	};
+	const [managed, ratings, similar] = await Promise.all([
+		managedCheck(),
+		fetchRatings(kind, tmdbId),
+		fetchRelated(kind, tmdbId)
+	]);
 
 	// "Open in Plex" → native app deep link. It opens the Plex iOS app (which reaches the server
 	// on the tailnet); on current Plex builds it lands on the app's home rather than the exact item
@@ -157,6 +246,8 @@ export async function getTitle(kind: 'movie' | 'tv', tmdbId: number): Promise<Ti
 		leadCredit: leadCredit(kind, d),
 		trailerKey: trailer(d),
 		ids: { tmdb: tmdbId, imdb, tvdb },
+		ratings,
+		similar,
 		presence: { inLibrary: mediaStatus === 4 || mediaStatus === 5, managed },
 		plexRatingKey: str(get(mediaInfo, 'ratingKey')),
 		// native app deep link (opens Plex on the tailnet); web link kept only as a fallback

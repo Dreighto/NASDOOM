@@ -17,9 +17,20 @@
 // tmdb id 0 (obscure Sonarr hits) falls back to a tvdb-keyed id so the series isn't dropped.
 
 import { callUpstream } from './upstream';
+import { correctQuery } from './titleIndex';
+import { normalize as fnorm, damerauLevenshtein, distanceThreshold } from './fuzzy';
 
 type TitleKind = 'movie' | 'tv';
 type Badge = 'in_library' | 'managed' | 'discover';
+
+// Real, honest per-title state — replaces the vague "Monitored" with what's actually happening.
+export type OmniState =
+	| 'add' // not in the stack — addable
+	| 'needs_approval' // large series held for the operator's approval (nd-gated)
+	| 'coming_soon' // in the stack, not yet released
+	| 'searching' // monitored, released, no file yet — looking for a release
+	| 'partial' // TV: some episodes present, not all
+	| 'ready'; // has file(s) — watchable
 
 interface Presence {
 	inLibrary: boolean;
@@ -38,8 +49,24 @@ export interface OmniTitle {
 	presence: Presence;
 	badge: Badge;
 	plex?: { ratingKey: string };
-	radarr?: { id: number; hasFile: boolean; qualityProfileId: number };
-	sonarr?: { id: number; tvdbId?: number };
+	radarr?: {
+		id: number;
+		hasFile: boolean;
+		qualityProfileId: number;
+		monitored?: boolean;
+		available?: boolean;
+		gated?: boolean;
+	};
+	sonarr?: {
+		id: number;
+		tvdbId?: number;
+		epFiles?: number;
+		epTotal?: number;
+		monitored?: boolean;
+		gated?: boolean;
+	};
+	state?: OmniState;
+	stateLabel?: string; // plain-language label the app displays directly
 	score: number;
 }
 
@@ -48,6 +75,8 @@ export interface OmniResponse {
 	query: string;
 	titles: OmniTitle[];
 	sources: { id: string; ok: boolean }[];
+	corrected?: string; // the title actually searched upstream, when it differed from the raw query
+	didYouMean?: { title: string; tmdbId?: number; kind: 'movie' | 'tv' }; // → "Did you mean X?" chip
 }
 
 const TMDB_IMG = 'https://image.tmdb.org/t/p/w500';
@@ -73,6 +102,35 @@ const arrPoster = (images: unknown): string | undefined => {
 	return str(get(poster, 'remoteUrl'));
 };
 
+/** Honest per-title state for the discover/search badge — replaces the vague "Monitored". */
+function deriveOmniState(t: OmniTitle): { state: OmniState; stateLabel: string } {
+	if (!t.presence.inLibrary && !t.presence.managed) return { state: 'add', stateLabel: 'Add' };
+	if (t.radarr?.gated || t.sonarr?.gated)
+		return { state: 'needs_approval', stateLabel: 'Needs your approval' };
+	// TV mid-way — some episodes but not all — surface it whether or not Plex already lists the show.
+	if (t.kind === 'tv' && t.sonarr) {
+		const files = t.sonarr.epFiles ?? 0;
+		const total = t.sonarr.epTotal ?? 0;
+		if (files > 0 && total > 0 && files < total)
+			return { state: 'partial', stateLabel: `Partly available · ${files}/${total}` };
+	}
+	// Plex has it → watchable, full stop (authoritative over lagging arr stats).
+	if (t.presence.inLibrary) return { state: 'ready', stateLabel: 'Ready to watch' };
+	// Managed only — nothing watchable yet.
+	if (t.kind === 'movie' && t.radarr) {
+		if (t.radarr.available === false) return { state: 'coming_soon', stateLabel: 'Not out yet' };
+		return { state: 'searching', stateLabel: 'Searching for a release' };
+	}
+	if (t.kind === 'tv' && t.sonarr) {
+		const files = t.sonarr.epFiles ?? 0;
+		const total = t.sonarr.epTotal ?? 0;
+		if (total > 0 && files >= total) return { state: 'ready', stateLabel: 'Ready to watch' };
+		if (files > 0) return { state: 'partial', stateLabel: `Partly available · ${files}/${total}` };
+		return { state: 'searching', stateLabel: 'Searching for a release' };
+	}
+	return { state: 'searching', stateLabel: 'Searching for a release' };
+}
+
 const norm = (s: string): string =>
 	s
 		.toLowerCase()
@@ -87,6 +145,11 @@ const titleMatch = (q: string, title: string): number => {
 	if (nt === nq) return 30;
 	if (nt.startsWith(nq)) return 16;
 	if (nt.includes(nq)) return 8;
+	// fuzzy fallback — a typo'd title still scores > 0 (scaled by how close it is) instead of
+	// falling to the bottom, so corrected/mistyped queries surface the right result.
+	const maxD = distanceThreshold(nq.length);
+	const d = damerauLevenshtein(fnorm(q), fnorm(title), maxD);
+	if (d <= maxD) return Math.max(1, Math.round(6 * (1 - d / (nq.length + 1))));
 	return 0;
 };
 
@@ -103,15 +166,41 @@ export async function getOmni(query: string): Promise<OmniResponse> {
 	const cached = omniCache.get(q.toLowerCase());
 	if (cached && Date.now() - cached.ts < OMNI_CACHE_MS) return cached.resp;
 
-	const [js, radarr, sonarr] = await Promise.allSettled([
+	// Typo correction: TMDB/Jellyseerr have NO typo tolerance ("onepice" → nothing), so rewrite the
+	// query against the operator's owned titles BEFORE the upstream call. Conservative — only rewrites
+	// when there's no strong exact/prefix match. searchQ drives both the upstream search and scoring.
+	const correction = await correctQuery(q);
+	const searchQ = correction.corrected;
+	const didYouMean =
+		correction.didYouMean && fnorm(correction.corrected) !== fnorm(q)
+			? correction.didYouMean
+			: undefined;
+
+	const [js, radarr, sonarr, raTags, soTags] = await Promise.allSettled([
 		// Jellyseerr's validator rejects '+' for space (what URLSearchParams emits) and demands
 		// %20, so pre-encode the query into the path rather than via init.query.
-		callUpstream('jellyseerr', `/api/v1/search?query=${encodeURIComponent(q)}&page=1`),
+		callUpstream('jellyseerr', `/api/v1/search?query=${encodeURIComponent(searchQ)}&page=1`),
 		// the arr lookups hit external metadata services (Sonarr's often takes >1s) — cap them so
 		// they enrich when fast but never hold the search hostage; presence degrades gracefully.
-		callUpstream('radarr', '/api/v3/movie/lookup', { query: { term: q }, timeoutMs: 1200 }),
-		callUpstream('sonarr', '/api/v3/series/lookup', { query: { term: q }, timeoutMs: 1200 })
+		callUpstream('radarr', '/api/v3/movie/lookup', { query: { term: searchQ }, timeoutMs: 1200 }),
+		callUpstream('sonarr', '/api/v3/series/lookup', { query: { term: searchQ }, timeoutMs: 1200 }),
+		// tag lists → resolve the nd-gated tag id so a held-for-approval title reads "Needs approval"
+		callUpstream('radarr', '/api/v3/tag', { timeoutMs: 1000 }),
+		callUpstream('sonarr', '/api/v3/tag', { timeoutMs: 1000 })
 	]);
+
+	// nd-gated tag id per service (undefined if the tag doesn't exist yet — nothing gated)
+	const gatedTagOf = (
+		r: PromiseSettledResult<{ ok: boolean; json?: unknown }>
+	): number | undefined => {
+		if (r.status !== 'fulfilled' || !r.value.ok || !Array.isArray(r.value.json)) return undefined;
+		const t = r.value.json.find((x) => get(x, 'label') === 'nd-gated');
+		return t ? num(get(t, 'id')) : undefined;
+	};
+	const raGatedId = gatedTagOf(raTags);
+	const soGatedId = gatedTagOf(soTags);
+	const hasTag = (tags: unknown, id: number | undefined): boolean =>
+		id !== undefined && Array.isArray(tags) && (tags as unknown[]).some((t) => num(t) === id);
 
 	const titles = new Map<string, OmniTitle>();
 	const jsOrder = new Map<string, number>(); // Jellyseerr's TMDB relevance order, for tie-breaks
@@ -196,7 +285,10 @@ export async function getOmni(query: string): Promise<OmniResponse> {
 				t.radarr = {
 					id,
 					hasFile: !!get(r, 'movieFile') || (num(get(r, 'movieFileId')) ?? 0) > 0,
-					qualityProfileId: num(get(r, 'qualityProfileId')) ?? 0
+					qualityProfileId: num(get(r, 'qualityProfileId')) ?? 0,
+					monitored: get(r, 'monitored') === true,
+					available: get(r, 'isAvailable') !== false, // false = not yet released
+					gated: hasTag(get(r, 'tags'), raGatedId)
 				};
 			}
 		}
@@ -224,7 +316,15 @@ export async function getOmni(query: string): Promise<OmniResponse> {
 			const id = num(get(r, 'id'));
 			if (id) {
 				t.presence.managed = true;
-				t.sonarr = { id, tvdbId: tvdb };
+				const stats = get(r, 'statistics');
+				t.sonarr = {
+					id,
+					tvdbId: tvdb,
+					epFiles: num(get(stats, 'episodeFileCount')),
+					epTotal: num(get(stats, 'episodeCount')),
+					monitored: get(r, 'monitored') === true,
+					gated: hasTag(get(r, 'tags'), soGatedId)
+				};
 			}
 		}
 	}
@@ -233,11 +333,14 @@ export async function getOmni(query: string): Promise<OmniResponse> {
 	const list = [...titles.values()];
 	for (const t of list) {
 		t.badge = t.presence.inLibrary ? 'in_library' : t.presence.managed ? 'managed' : 'discover';
+		const { state, stateLabel } = deriveOmniState(t);
+		t.state = state;
+		t.stateLabel = stateLabel;
 		const rank = jsOrder.get(t.key);
 		t.score =
 			(t.presence.inLibrary ? 100 : 0) +
 			(t.presence.managed ? 50 : 0) +
-			titleMatch(q, t.title) + // exact/prefix match beats fuzzy junk
+			titleMatch(searchQ, t.title) + // exact/prefix/fuzzy match beats junk (uses corrected query)
 			(rank != null ? Math.max(0, 20 - rank) : 0) + // preserve TMDB relevance order
 			(t.poster ? 2 : 0);
 	}
@@ -251,7 +354,8 @@ export async function getOmni(query: string): Promise<OmniResponse> {
 			{ id: 'jellyseerr', ok: jsOk },
 			{ id: 'radarr', ok: raOk },
 			{ id: 'sonarr', ok: soOk }
-		]
+		],
+		...(didYouMean ? { corrected: searchQ, didYouMean } : {})
 	};
 	// cache only fully-healthy responses (a degraded arr shouldn't stick for 60s)
 	if (jsOk && raOk && soOk) {

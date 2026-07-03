@@ -61,6 +61,18 @@ function isDenied(service: string, path: string, params: URLSearchParams): boole
 		if (mode === 'delete' || name === 'delete' || name === 'delete_all' || mode === 'shutdown')
 			return true;
 	}
+	// Tautulli's whole API is GET query-verb driven (?cmd=), so GET-only doesn't protect it. Deny any
+	// destructive/mutating command — delete_* (history/user/library/caches), restart, update, etc.
+	if (service === 'tautulli') {
+		const cmd = (params.get('cmd') ?? '').toLowerCase();
+		if (
+			cmd.startsWith('delete') ||
+			cmd === 'restart' ||
+			cmd === 'update' ||
+			cmd === 'terminate_session'
+		)
+			return true;
+	}
 	return false;
 }
 
