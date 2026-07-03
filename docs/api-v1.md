@@ -117,9 +117,15 @@ Resolves `acquirable` for one title via Prowlarr. `{ ok, degraded, key?, count, 
 
 ### `POST /v1/omni/add`
 
-Body `{ kind, tmdbId?|tvdbId?, qualityProfileId?, rootFolderPath?, monitored?, searchNow? }`.
-`searchNow` triggers a download **only** on explicit `true`. → `{ ok, key, managed, arrId, searchTriggered }`.
+Body `{ kind, tmdbId?|tvdbId?, qualityProfileId?, rootFolderPath?, monitored?, searchNow?, gated?, requestedBy? }`.
+`searchNow` triggers a download **only** on explicit `true`. → `{ ok, key, managed, arrId, searchTriggered, gated?, sizeText? }`.
 
+- **Storage gate.** A TV series with 2+ seasons or 12+ episodes is auto-**held**: added
+  UNMONITORED + tagged `nd-gated` + no search (`gated:true, sizeText:"5 seasons · 60 episodes"`).
+  It surfaces in REQUESTS as `needs_approval` until the operator approves.
+- **`gated:true`** forces a hold for ANY title (movie or TV) regardless of size — the helper-bot
+  path for a friend's request. **`requestedBy`** (friend display name) attributes the held item on
+  the approval card (recorded in `data/gated-requests.json`, cleared on approve/decline).
 - `409 already_managed` (with the existing `arrId`) if the title is already in the arr.
 - Missing id → 400. For a requested (friend) title, approve via REQUESTS instead.
 
@@ -133,13 +139,21 @@ Friend-request concierge. `{ generatedAt, ok, counts, requests: RequestItem[] }`
 means the request-list upstream was unreachable (distinct from a genuine empty list — don't
 render "no requests" when `ok` is false).
 
-- `RequestItem`: `{ id, requestedBy, kind, tmdbId, title, year?, poster?, state, stateLabel, source: 'auto'|'manual', progress?, plexUrl?, since? }`
-- `state` / `stateLabel`: `needs_approval`→"Needs your approval", `awaiting_release`→"Not out yet — grabs on release", `downloading`→"On its way", `processing`→"Being set up", `partial`→"Partly available", `available`→"Ready to watch", `declined`→"Declined".
+- `RequestItem`: `{ id, requestedBy, kind, tmdbId, title, year?, poster?, state, stateLabel, source: 'auto'|'manual', progress?, plexUrl?, since?, gatedArrId?, gatedService?, sizeText? }`
+- `state` / `stateLabel`: `needs_approval`→"Needs your approval", `awaiting_release`→"Not out yet · grabs on release", `downloading`→"Downloading", `processing`→"Searching for a release" / "Approved · setting up", `partial`→"Partly available", `available`→"Ready to watch", `declined`→"Declined". Approved-but-auto items append " · auto-approved".
+- **Gated items** (locally-held Sonarr/Radarr entries, not Jellyseerr requests) lead the list with
+  `state:needs_approval`, `gatedArrId`, `gatedService:'sonarr'|'radarr'`, `requestedBy` (friend name
+  or "You"), and `sizeText` for series. They release via the gated route below.
 - `counts`: Jellyseerr's `{ total, movie, tv, pending, approved, declined, processing, available }`.
 
 ### `POST /v1/requests/{id}/{approve|decline}`
 
-→ `{ ok, id, status }` (Jellyseerr request status). Bad id/action → 400; unreachable → 502.
+Jellyseerr request approve/decline. → `{ ok, id, status }`. Bad id/action → 400; unreachable → 502.
+
+### `POST /v1/requests/gated/{sonarr|radarr}/{arrId}/{approve|decline}`
+
+Release a locally-gated arr item. `approve` → un-tag `nd-gated`, monitor (all episodes for series),
+trigger a search; `decline` → delete the held entry. Attribution cleared either way. → `{ ok }`.
 
 ---
 
@@ -269,12 +283,15 @@ Cancels EVERY active download in one shot — SAB queue (`delete=all` + files) +
 Current file diagnostic — surfaces language/audio/subtitle so a bad grab (e.g. German dual-lang, audio ger/eng, subs ger) is obvious. Movies now; TV (per-episode) pending.
 
 ### `GET /v1/manage/{movie|tv}/{tmdbId}/releases` → `{ releases: [{ grabId, title, quality, size, sizeText, languages, seeders?, score, scoreDelta?, indexer, approved, rejections }], context }`
+
 `scoreDelta` = release customFormatScore − current file score (+ upgrade / − downgrade). `context` = `{ currentFileScore, cutoffFormatScore, minUpgradeFormatScore, hasFile }` for the cutoff arc + upgrade badges (TRaSH scoring).
 
 ### `POST /v1/manage/{movie|tv}/{tmdbId}/qualityprofile` body `{ qualityProfileId }` → `{ ok }`
+
 Switch the title's quality profile (picks an existing one; never authors formats).
 
 ### `POST /v1/manage/{movie|tv}/{tmdbId}/monitor` body `{ monitored }` → `{ ok }`
+
 Toggle monitoring.
 
 Interactive search — every candidate release. `approved`=Radarr would auto-grab (no rejections); `languages` lets the client filter English vs German. `grabId` is opaque (guid+indexerId cached 30min).

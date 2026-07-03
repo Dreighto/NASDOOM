@@ -38,7 +38,9 @@ export const POST: RequestHandler = async ({ request }) => {
 		qualityProfileId: numOrUndef(raw.qualityProfileId),
 		// rootFolderPath is intentionally NOT read — folder always follows content type (see addTitle)
 		monitored: raw.monitored === undefined ? true : raw.monitored === true, // default true; strict otherwise
-		searchNow: raw.searchNow === true // download trigger: ONLY on explicit boolean true, never a loose value
+		searchNow: raw.searchNow === true, // download trigger: ONLY on explicit boolean true, never a loose value
+		gated: raw.gated === true, // force-hold for approval (helper bot friend requests)
+		requestedBy: typeof raw.requestedBy === 'string' ? raw.requestedBy.slice(0, 80) : undefined
 	};
 
 	const result = await addTitle(opts);

@@ -10,6 +10,7 @@
 
 import { callUpstream } from './upstream';
 import { sizeSummary } from './gate';
+import { gatedRequester, clearGated } from './gated-store';
 
 const TMDB_IMG = 'https://image.tmdb.org/t/p/w500';
 
@@ -20,26 +21,25 @@ const arrPoster = (images: unknown): string | undefined => {
 };
 
 const GATED_TAG = 'nd-gated';
-async function ndGatedTagId(): Promise<number | undefined> {
-	const r = await callUpstream('sonarr', '/api/v3/tag');
+async function ndGatedTagId(service: 'sonarr' | 'radarr'): Promise<number | undefined> {
+	const r = await callUpstream(service, '/api/v3/tag');
 	if (r.ok && Array.isArray(r.json)) {
 		const t = r.json.find((x) => get(x, 'label') === GATED_TAG);
 		return t ? num(get(t, 'id')) : undefined;
 	}
 	return undefined;
 }
+const hasGatedTag = (tags: unknown, tagId: number): boolean =>
+	Array.isArray(tags) && tags.some((t) => num(t) === tagId);
 
-/** Locally-gated Sonarr series (held unmonitored + tagged) surfaced as approval-needing requests. */
+/** Locally-gated Sonarr series held for approval, attributed via the gated-requests store. */
 export async function listGatedSeries(): Promise<RequestItem[]> {
-	const tagId = await ndGatedTagId();
+	const tagId = await ndGatedTagId('sonarr');
 	if (tagId === undefined) return [];
 	const r = await callUpstream('sonarr', '/api/v3/series');
 	if (!r.ok || !Array.isArray(r.json)) return [];
 	return (r.json as unknown[])
-		.filter((s) => {
-			const tags = get(s, 'tags');
-			return Array.isArray(tags) && tags.some((t) => num(t) === tagId);
-		})
+		.filter((s) => hasGatedTag(get(s, 'tags'), tagId))
 		.map((s): RequestItem => {
 			const stats = get(s, 'statistics');
 			const size = {
@@ -50,7 +50,8 @@ export async function listGatedSeries(): Promise<RequestItem[]> {
 			return {
 				id: arrId,
 				gatedArrId: arrId,
-				requestedBy: 'You',
+				gatedService: 'sonarr',
+				requestedBy: gatedRequester('sonarr', arrId)?.requestedBy ?? 'You',
 				kind: 'tv',
 				tmdbId: num(get(s, 'tmdbId')) ?? 0,
 				title: str(get(s, 'title')) ?? 'Series',
@@ -59,51 +60,93 @@ export async function listGatedSeries(): Promise<RequestItem[]> {
 				state: 'needs_approval',
 				stateLabel: `Needs your approval · ${sizeSummary(size)}`,
 				source: 'manual',
+				since: gatedRequester('sonarr', arrId)?.since,
 				sizeText: sizeSummary(size)
 			};
 		});
 }
 
-/** Approve (monitor + search) or decline (delete) a locally-gated Sonarr series. */
+/** Locally-gated Radarr movies held for approval (friend requests forced via the helper bot). */
+export async function listGatedMovies(): Promise<RequestItem[]> {
+	const tagId = await ndGatedTagId('radarr');
+	if (tagId === undefined) return [];
+	const r = await callUpstream('radarr', '/api/v3/movie');
+	if (!r.ok || !Array.isArray(r.json)) return [];
+	return (r.json as unknown[])
+		.filter((m) => hasGatedTag(get(m, 'tags'), tagId))
+		.map((m): RequestItem => {
+			const arrId = num(get(m, 'id')) ?? 0;
+			return {
+				id: arrId,
+				gatedArrId: arrId,
+				gatedService: 'radarr',
+				requestedBy: gatedRequester('radarr', arrId)?.requestedBy ?? 'You',
+				kind: 'movie',
+				tmdbId: num(get(m, 'tmdbId')) ?? 0,
+				title: str(get(m, 'title')) ?? 'Movie',
+				year: num(get(m, 'year')),
+				poster: arrPoster(get(m, 'images')),
+				state: 'needs_approval',
+				stateLabel: 'Needs your approval',
+				source: 'manual',
+				since: gatedRequester('radarr', arrId)?.since
+			};
+		});
+}
+
+/** Approve (monitor + search) or decline (delete) a locally-gated arr item. */
 export async function releaseGated(
+	service: 'sonarr' | 'radarr',
 	arrId: number,
 	action: 'approve' | 'decline'
 ): Promise<{ ok: boolean }> {
+	const kindPath = service === 'sonarr' ? 'series' : 'movie';
 	if (action === 'decline') {
-		const r = await callUpstream('sonarr', `/api/v3/series/${arrId}`, {
+		const r = await callUpstream(service, `/api/v3/${kindPath}/${arrId}`, {
 			method: 'DELETE',
 			query: { deleteFiles: 'true' }
 		});
+		clearGated(service, arrId);
 		return { ok: r.ok };
 	}
-	const s = await callUpstream('sonarr', `/api/v3/series/${arrId}`);
+	const s = await callUpstream(service, `/api/v3/${kindPath}/${arrId}`);
 	if (!s.ok || !s.json) return { ok: false };
-	const tagId = await ndGatedTagId();
+	const tagId = await ndGatedTagId(service);
 	const cur = s.json as Record<string, unknown>;
 	const tags = (Array.isArray(get(cur, 'tags')) ? (get(cur, 'tags') as unknown[]) : [])
 		.map((t) => num(t))
 		.filter((t): t is number => t !== undefined && t !== tagId);
-	// seasons were already monitored at add time (addOptions.monitor:'all'); only flip the series
-	// flag + drop the gated tag — rewriting the seasons array trips Sonarr's PUT validation.
+	// only flip the monitored flag + drop the gated tag — rewriting nested arrays (seasons) trips
+	// the arr PUT validation (200/202 but silently no-ops).
 	const body = { ...cur, monitored: true, tags };
-	const upd = await callUpstream('sonarr', `/api/v3/series/${arrId}`, { method: 'PUT', body });
+	const upd = await callUpstream(service, `/api/v3/${kindPath}/${arrId}`, { method: 'PUT', body });
 	if (!upd.ok) return { ok: false };
-	// monitor every episode, then kick a full search so the approved series actually grabs
-	const eps = await callUpstream('sonarr', '/api/v3/episode', {
-		query: { seriesId: String(arrId) }
-	});
-	if (eps.ok && Array.isArray(eps.json)) {
-		const ids = eps.json.map((e) => num(get(e, 'id'))).filter((n): n is number => n !== undefined);
-		if (ids.length)
-			await callUpstream('sonarr', '/api/v3/episode/monitor', {
-				method: 'PUT',
-				body: { episodeIds: ids, monitored: true }
-			});
+	if (service === 'sonarr') {
+		// seasons were monitored at add (addOptions.monitor:'all'); ensure every episode is too
+		const eps = await callUpstream('sonarr', '/api/v3/episode', {
+			query: { seriesId: String(arrId) }
+		});
+		if (eps.ok && Array.isArray(eps.json)) {
+			const ids = eps.json
+				.map((e) => num(get(e, 'id')))
+				.filter((n): n is number => n !== undefined);
+			if (ids.length)
+				await callUpstream('sonarr', '/api/v3/episode/monitor', {
+					method: 'PUT',
+					body: { episodeIds: ids, monitored: true }
+				});
+		}
+		await callUpstream('sonarr', '/api/v3/command', {
+			method: 'POST',
+			body: { name: 'SeriesSearch', seriesId: arrId }
+		});
+	} else {
+		await callUpstream('radarr', '/api/v3/command', {
+			method: 'POST',
+			body: { name: 'MoviesSearch', movieIds: [arrId] }
+		});
 	}
-	await callUpstream('sonarr', '/api/v3/command', {
-		method: 'POST',
-		body: { name: 'SeriesSearch', seriesId: arrId }
-	});
+	clearGated(service, arrId);
 	return { ok: true };
 }
 
@@ -146,7 +189,8 @@ export interface RequestItem {
 	progress?: number; // 0..1 while downloading
 	plexUrl?: string;
 	since?: string;
-	gatedArrId?: number; // set when this is a locally-gated Sonarr series held for approval
+	gatedArrId?: number; // set when this is a locally-gated arr item held for approval
+	gatedService?: 'sonarr' | 'radarr'; // which arr holds it (for the release route)
 	sizeText?: string; // "5 seasons · 60 episodes" — the storage stakes on the approval card
 }
 
@@ -232,8 +276,13 @@ export async function getRequests(opts: {
 			? (countR.value.json as Record<string, number>)
 			: {};
 
-	// locally-gated series are held in Sonarr, not Jellyseerr — show them even if Jellyseerr is down
-	const gated = await listGatedSeries().catch(() => [] as RequestItem[]);
+	// locally-gated items are held in Sonarr/Radarr, not Jellyseerr — show them even if Jellyseerr is down
+	const gated = (
+		await Promise.all([
+			listGatedSeries().catch(() => [] as RequestItem[]),
+			listGatedMovies().catch(() => [] as RequestItem[])
+		])
+	).flat();
 
 	const results =
 		listR.status === 'fulfilled' && listR.value.ok ? get(listR.value.json, 'results') : undefined;

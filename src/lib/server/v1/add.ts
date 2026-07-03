@@ -12,6 +12,7 @@
 
 import { callUpstream } from './upstream';
 import { seriesSize, shouldGate, sizeSummary } from './gate';
+import { recordGated } from './gated-store';
 
 const get = (o: unknown, k: string): unknown =>
 	o && typeof o === 'object' ? (o as Record<string, unknown>)[k] : undefined;
@@ -30,6 +31,8 @@ export interface AddOpts {
 	qualityProfileId?: number; // user-overridable; the folder is NOT (always content-type-driven)
 	monitored?: boolean;
 	searchNow?: boolean;
+	gated?: boolean; // force-hold for approval (friend requests) regardless of size
+	requestedBy?: string; // who asked (friend display name) — attribution on the approval card
 }
 
 export interface AddResult {
@@ -238,19 +241,23 @@ export async function addTitle(opts: AddOpts): Promise<AddResult> {
 		return { ok: false, error: 'no_root_folder_or_profile', status: 500 };
 	}
 
-	// TV storage gate: hold large multi-season series for the operator's approval. Add them
+	// Storage gate: TV multi-season shows are held automatically by size; the helper bot can also
+	// FORCE a hold for a friend's request (any title, movie or TV) via opts.gated. Held = added
 	// UNMONITORED + tagged `nd-gated` + no search, so nothing grabs until the operator approves.
-	let gated = false;
 	let sizeText: string | undefined;
-	let gateTagIds: number[] | undefined;
+	let sizeGate = false;
 	if (opts.kind === 'tv' && opts.tmdbId) {
 		const size = await seriesSize(opts.tmdbId);
-		if (shouldGate('tv', size) && size) {
-			gated = true;
+		if (size && shouldGate('tv', size)) {
+			sizeGate = true;
 			sizeText = sizeSummary(size);
-			const tid = await gatedTagId('sonarr');
-			if (tid !== undefined) gateTagIds = [tid];
 		}
+	}
+	const gated = opts.gated === true || sizeGate;
+	let gateTagIds: number[] | undefined;
+	if (gated) {
+		const tid = await gatedTagId(service);
+		if (tid !== undefined) gateTagIds = [tid];
 	}
 
 	const monitored = gated ? false : (opts.monitored ?? true);
@@ -317,11 +324,16 @@ export async function addTitle(opts: AddOpts): Promise<AddResult> {
 		: opts.tmdbId
 			? `tmdb:tv:${opts.tmdbId}`
 			: `tvdb:tv:${tvdbForKey}`;
+	const newArrId = num(get(r.json, 'id'));
+	// record who asked, so the approval card can attribute a friend's held request
+	if (gated && newArrId !== undefined && opts.requestedBy) {
+		recordGated(service, newArrId, opts.requestedBy, new Date().toISOString());
+	}
 	return {
 		ok: true,
 		key,
 		managed: true,
-		arrId: num(get(r.json, 'id')),
+		arrId: newArrId,
 		searchTriggered: search, // the 201 is NOT "download done" — the arr searches async
 		gated,
 		sizeText
