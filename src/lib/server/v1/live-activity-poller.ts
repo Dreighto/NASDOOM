@@ -16,7 +16,8 @@ import {
 import type { QueueItem } from './types';
 
 const G = globalThis as unknown as { __ndLAPoller?: boolean };
-const POLL_MS = 20_000;
+const POLL_MS = 12_000; // ~as fast as iOS renders closed-app Live Activity pushes; widget ticks between
+const APPLE_REF_EPOCH = 978_307_200; // unix secs at 2001-01-01 — Swift Date's default JSON encoding
 
 let lastTitle = '';
 let startedForId: string | null = null; // dedup push-to-start so we don't re-fire per tick
@@ -66,11 +67,16 @@ const isActive = (i: QueueItem) =>
 function contentStateFor(primary: QueueItem, activeCount: number, done = false) {
 	const meta = stageMeta(done ? 'done' : (primary.stage ?? 'downloading'));
 	const more = activeCount - 1;
+	const eta = done ? undefined : primary.etaSeconds;
+	// absolute finish time as Swift Date's default JSON form (seconds since 2001) so the widget can
+	// tick the ETA down locally between the ~12s server pushes.
+	const etaEnd = eta && eta > 0 ? Math.floor(Date.now() / 1000) + eta - APPLE_REF_EPOCH : undefined;
 	return {
 		title: primary.title,
 		stage: meta.label,
 		progress: done ? 1 : primary.progress,
-		etaText: done ? undefined : etaText(primary.etaSeconds),
+		etaText: done ? undefined : etaText(eta),
+		etaEnd,
 		detailText: more > 0 ? `+${more} more` : undefined,
 		phaseIndex: meta.phase,
 		isDone: done
