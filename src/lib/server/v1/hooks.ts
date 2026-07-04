@@ -119,19 +119,14 @@ function arrEvent(source: string, b: unknown): HubEvent | null {
 function jellyseerrEvent(b: unknown): HubEvent | null {
 	const type = str(get(b, 'notification_type'));
 	const subject = str(get(b, 'subject')) ?? 'Request';
-	const by =
-		str(get(get(b, 'request'), 'requestedBy_username')) ?? str(get(b, 'requestedBy_username'));
 	switch (type) {
+		// 'new request' pings are owned by the request-poller (reliable, webhook-independent) — the
+		// webhook only carries the later lifecycle signals so we never double-notify.
 		case 'MEDIA_PENDING':
-			return {
-				category: 'requests',
-				key: `req-pending:${subject}`,
-				title: 'New request',
-				body: `${subject}${by ? ` — ${by}` : ''}`,
-				priority: '10',
-				level: 'active',
-				threadId: 'hub.requests'
-			};
+		case 'MEDIA_APPROVED':
+		case 'MEDIA_AUTO_APPROVED':
+		case 'MEDIA_DECLINED':
+			return null;
 		case 'MEDIA_AVAILABLE':
 			return {
 				category: 'requests',
@@ -152,40 +147,8 @@ function jellyseerrEvent(b: unknown): HubEvent | null {
 				level: 'time-sensitive',
 				threadId: 'hub.requests'
 			};
-		case 'MEDIA_AUTO_APPROVED':
-			// a user requested something that auto-approved (e.g. a movie) — the operator still wants
-			// to know a request came in, so ping it (audible), just framed as informational.
-			return {
-				category: 'requests',
-				key: `req-auto:${subject}`,
-				title: 'New request',
-				body: `${subject}${by ? ` — ${by}` : ''} · auto-approved`,
-				priority: '10',
-				level: 'active',
-				threadId: 'hub.requests'
-			};
-		case 'MEDIA_APPROVED':
-			return {
-				category: 'requests',
-				key: `req-appr:${subject}`,
-				title: 'Request approved',
-				body: subject,
-				priority: '5',
-				level: 'passive',
-				threadId: 'hub.requests'
-			};
-		case 'MEDIA_DECLINED':
-			return {
-				category: 'requests',
-				key: `req-decl:${subject}`,
-				title: 'Request declined',
-				body: subject,
-				priority: '5',
-				level: 'passive',
-				threadId: 'hub.requests'
-			};
 		default:
-			return null; // TEST_NOTIFICATION, issue-*, etc.
+			return null; // TEST_NOTIFICATION, issue-*, MEDIA_APPROVED/DECLINED (poller-owned), etc.
 	}
 }
 
