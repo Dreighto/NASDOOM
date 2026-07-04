@@ -191,7 +191,8 @@ export async function sendAlertToAll(p: AlertPayload): Promise<{ sent: number; f
 	let failed = 0;
 	for (const t of tokens) {
 		const r = await sendAlert(t, p).catch(() => ({ status: 0 }) as SendResult);
-		r.status === 200 ? sent++ : failed++;
+		if (r.status === 200) sent++;
+		else failed++;
 	}
 	return { sent, failed };
 }

@@ -54,8 +54,10 @@
 			}
 
 			const today = new Date();
+			// eslint-disable-next-line svelte/prefer-svelte-reactivity
 			const dateMap = new Map<string, number>();
 			for (let i = 29; i >= 0; i--) {
+				// eslint-disable-next-line svelte/prefer-svelte-reactivity
 				const d = new Date(today);
 				d.setDate(today.getDate() - i);
 				dateMap.set(d.toISOString().slice(0, 10), 0);

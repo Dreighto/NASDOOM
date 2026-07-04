@@ -12,7 +12,7 @@ export const POST: RequestHandler = async ({ params, request, url }) => {
 	const key = url.searchParams.get('key') ?? request.headers.get('x-webhook-key');
 	if (!verifyKey(key)) return jsonError('unauthorized', 'bad or missing key', 401);
 
-	let body: unknown = {};
+	let body: unknown;
 	try {
 		const ct = request.headers.get('content-type') ?? '';
 		if (ct.includes('application/json')) body = await request.json();

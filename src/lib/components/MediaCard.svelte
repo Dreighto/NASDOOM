@@ -4,8 +4,6 @@
 		year?: number;
 		overview?: string;
 		posterUrl?: string;
-		monitored?: boolean;
-		type: 'movie' | 'series';
 		onAdd?: () => void;
 		onDelete?: () => void;
 	}

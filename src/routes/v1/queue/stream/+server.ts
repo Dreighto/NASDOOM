@@ -14,6 +14,7 @@ export const GET: RequestHandler = ({ request }) => {
 		start(controller) {
 			let closed = false;
 			let unsub: () => void = () => {};
+			// eslint-disable-next-line prefer-const -- assigned in start(), captured by the cancel() closure
 			let keepalive: ReturnType<typeof setInterval>;
 
 			const close = () => {

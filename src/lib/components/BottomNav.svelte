@@ -41,6 +41,7 @@
 	}
 </script>
 
+<!-- eslint-disable svelte/no-navigation-without-resolve -- static internal tab paths -->
 <nav class="bottom-nav">
 	{#each tabs as tab (tab.path)}
 		{@const active = isActive(tab.path, $page.url.pathname)}
@@ -51,10 +52,12 @@
 			aria-label={tab.label}
 			aria-current={active ? 'page' : undefined}
 		>
+			<!-- eslint-disable-next-line svelte/no-at-html-tags -->
 			<span class="icon">{@html tab.icon}</span>
 			<span class="label">{tab.label}</span>
 		</button>
 	{/each}
+	<!-- eslint-enable svelte/no-navigation-without-resolve -->
 </nav>
 
 <style>

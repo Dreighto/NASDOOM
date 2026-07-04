@@ -5,7 +5,6 @@
 		service: ServiceName;
 		status: 'online' | 'offline' | 'unknown';
 		port: number;
-		url: string;
 		onrestart?: () => void;
 	}
 

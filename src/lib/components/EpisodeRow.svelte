@@ -3,7 +3,6 @@
 		season: number;
 		episode: number;
 		title: string;
-		airDate?: string;
 		hasFile: boolean;
 		monitored: boolean;
 	}
