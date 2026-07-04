@@ -14,10 +14,10 @@ export const serviceHealth: Writable<ServiceHealth> = writable({
 
 // Lightweight ping endpoints — tiny responses, no full dataset fetches
 const PING: Record<ServiceName, string> = {
-	sonarr:   '/api/sonarr/api/v3/system/status',
-	radarr:   '/api/radarr/api/v3/system/status',
-	sabnzbd:  '/api/sabnzbd/api?mode=version&output=json',
-	plex:     '/api/plex/identity',
+	sonarr: '/api/sonarr/api/v3/system/status',
+	radarr: '/api/radarr/api/v3/system/status',
+	sabnzbd: '/api/sabnzbd/api?mode=version&output=json',
+	plex: '/api/plex/identity',
 	tautulli: '/api/tautulli/api/v2?cmd=get_server_info'
 };
 
@@ -35,7 +35,9 @@ async function checkAll(): Promise<void> {
 	const results = await Promise.all(names.map((n) => ping(PING[n])));
 	serviceHealth.update((current) => {
 		const next = { ...current };
-		names.forEach((name, i) => { next[name] = results[i] ? 'online' : 'offline'; });
+		names.forEach((name, i) => {
+			next[name] = results[i] ? 'online' : 'offline';
+		});
 		return next;
 	});
 }
@@ -55,17 +57,28 @@ function stopInterval(): void {
 }
 
 function onVisibility(): void {
-	if (document.hidden) { stopInterval(); } else { void checkAll(); startInterval(); }
+	if (document.hidden) {
+		stopInterval();
+	} else {
+		void checkAll();
+		startInterval();
+	}
 }
 
 let listening = false;
 
 export function startHealthPolling(): void {
 	startInterval();
-	if (!listening) { document.addEventListener('visibilitychange', onVisibility); listening = true; }
+	if (!listening) {
+		document.addEventListener('visibilitychange', onVisibility);
+		listening = true;
+	}
 }
 
 export function stopHealthPolling(): void {
 	stopInterval();
-	if (listening) { document.removeEventListener('visibilitychange', onVisibility); listening = false; }
+	if (listening) {
+		document.removeEventListener('visibilitychange', onVisibility);
+		listening = false;
+	}
 }

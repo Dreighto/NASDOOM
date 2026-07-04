@@ -31,7 +31,7 @@ async function poll(): Promise<void> {
 			sizeleft: parseFloat(slot.mbleft) * 1024 * 1024,
 			speed: slot.status === 'Downloading' ? speedBytesPerSec : 0,
 			eta: slot.timeleft || undefined,
-			progress: parseFloat(slot.percentage) / 100,
+			progress: parseFloat(slot.percentage) / 100
 		}));
 
 		downloads.set(items);
@@ -53,17 +53,28 @@ function stopInterval(): void {
 }
 
 function onVisibility(): void {
-	if (document.hidden) { stopInterval(); } else { void poll(); startInterval(); }
+	if (document.hidden) {
+		stopInterval();
+	} else {
+		void poll();
+		startInterval();
+	}
 }
 
 let listening = false;
 
 export function startPolling(): void {
 	startInterval();
-	if (!listening) { document.addEventListener('visibilitychange', onVisibility); listening = true; }
+	if (!listening) {
+		document.addEventListener('visibilitychange', onVisibility);
+		listening = true;
+	}
 }
 
 export function stopPolling(): void {
 	stopInterval();
-	if (listening) { document.removeEventListener('visibilitychange', onVisibility); listening = false; }
+	if (listening) {
+		document.removeEventListener('visibilitychange', onVisibility);
+		listening = false;
+	}
 }

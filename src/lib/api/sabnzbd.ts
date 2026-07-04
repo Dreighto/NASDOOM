@@ -75,14 +75,31 @@ export interface SabConfigMisc {
 
 export interface SabConfig {
 	misc: SabConfigMisc;
-	categories: { name: string; pp: string; script: string; dir: string; newzbin: string; priority: number }[];
-	servers: { host: string; port: number; username: string; connections: number; ssl: number; enable: number }[];
+	categories: {
+		name: string;
+		pp: string;
+		script: string;
+		dir: string;
+		newzbin: string;
+		priority: number;
+	}[];
+	servers: {
+		host: string;
+		port: number;
+		username: string;
+		connections: number;
+		ssl: number;
+		enable: number;
+	}[];
 }
 
 const BASE = '/api/sabnzbd/api';
 
 async function apiFetch<T>(params: Record<string, string | number>): Promise<T> {
-	const qs = new URLSearchParams({ output: 'json', ...Object.fromEntries(Object.entries(params).map(([k, v]) => [k, String(v)])) });
+	const qs = new URLSearchParams({
+		output: 'json',
+		...Object.fromEntries(Object.entries(params).map(([k, v]) => [k, String(v)]))
+	});
 	const res = await fetch(`${BASE}?${qs}`);
 	if (!res.ok) throw new Error(`SABnzbd fetch failed: ${res.status} ${res.statusText}`);
 	return res.json() as Promise<T>;

@@ -43,10 +43,9 @@
 			/* service unreachable — user sees empty dropdown */
 		}
 		try {
-			const res = await fetch(
-				`/api/${t === 'series' ? 'sonarr' : 'radarr'}/api/v3/rootfolder`,
-				{ signal }
-			);
+			const res = await fetch(`/api/${t === 'series' ? 'sonarr' : 'radarr'}/api/v3/rootfolder`, {
+				signal
+			});
 			if (!res.ok) throw new Error('rootfolder fetch failed: ' + res.status);
 			const folders: { path: string }[] = await res.json();
 			rootFolder = folders[0]?.path ?? (t === 'series' ? '/tv' : '/movies');

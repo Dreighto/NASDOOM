@@ -10,7 +10,11 @@ export const POST: RequestHandler = async ({ params, request }) => {
 	const tmdbId = Number(params.tmdbId);
 	if (!Number.isInteger(tmdbId)) return jsonError('bad_id', 'tmdbId must be an integer', 400);
 	let body: { qualityProfileId?: number };
-	try { body = await request.json(); } catch { return jsonError('bad_body', 'invalid JSON', 400); }
+	try {
+		body = await request.json();
+	} catch {
+		return jsonError('bad_body', 'invalid JSON', 400);
+	}
 	if (!Number.isInteger(body.qualityProfileId))
 		return jsonError('missing_profile', 'qualityProfileId is required', 400);
 	const res = await setQualityProfile(params.kind, tmdbId, body.qualityProfileId as number);

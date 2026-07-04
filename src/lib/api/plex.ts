@@ -117,7 +117,9 @@ export async function getWatchHistory(): Promise<PlexHistoryItem[]> {
 }
 
 export async function getUnwatched(sectionId: string): Promise<PlexMediaItem[]> {
-	return unwrap<PlexMediaItem>(await plexFetch(`/api/plex/library/sections/${sectionId}/unwatched`));
+	return unwrap<PlexMediaItem>(
+		await plexFetch(`/api/plex/library/sections/${sectionId}/unwatched`)
+	);
 }
 
 export async function getActiveSessions(): Promise<PlexSession[]> {

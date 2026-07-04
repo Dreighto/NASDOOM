@@ -6,6 +6,7 @@ import { jsonError } from '$lib/server/v1/envelope';
 
 export const GET: RequestHandler = async ({ url }) => {
 	const kind = url.searchParams.get('kind');
-	if (kind !== 'movie' && kind !== 'tv') return jsonError('bad_kind', 'kind must be movie or tv', 400);
+	if (kind !== 'movie' && kind !== 'tv')
+		return jsonError('bad_kind', 'kind must be movie or tv', 400);
 	return json({ genres: await getGenres(kind) });
 };

@@ -1,27 +1,27 @@
 @import 'tailwindcss';
 
 :root {
-  --base:    #050505;
-  --nav:     #0a0a0a;
-  --surface: #0a0a0a;
-  --tile:    #111111;
-  --muted:   #1a1a1a;
-  --border:  #222222;
-  --orange:  #ff6b35;
-  --pink:    #ff2d7a;
-  --blue:    #3d8fff;
-  --amber:   #ffb800;
-  --burg:    #6b1a10;
-  --text:    #e0e0e0;
-  --subtle:  #888888;
+	--base: #050505;
+	--nav: #0a0a0a;
+	--surface: #0a0a0a;
+	--tile: #111111;
+	--muted: #1a1a1a;
+	--border: #222222;
+	--orange: #ff6b35;
+	--pink: #ff2d7a;
+	--blue: #3d8fff;
+	--amber: #ffb800;
+	--burg: #6b1a10;
+	--text: #e0e0e0;
+	--subtle: #888888;
 }
 
 body {
-  background: var(--base);
-  color: var(--text);
-  font-family: 'Rajdhani', sans-serif;
+	background: var(--base);
+	color: var(--text);
+	font-family: 'Rajdhani', sans-serif;
 }
 
 .mono {
-  font-family: 'Space Mono', monospace;
+	font-family: 'Space Mono', monospace;
 }

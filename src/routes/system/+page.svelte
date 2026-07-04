@@ -30,8 +30,8 @@
 	<SectionLabel text="Disk Space" />
 	<!-- TODO: wire to real disk endpoint when available -->
 	<div class="disk-list">
-		<DiskGauge label={"F:\\ DrivePool"} used={8_000_000_000_000} total={16_000_000_000_000} />
-		<DiskGauge label={"D:\\ SSD"} used={400_000_000_000} total={512_000_000_000} />
+		<DiskGauge label={'F:\\ DrivePool'} used={8_000_000_000_000} total={16_000_000_000_000} />
+		<DiskGauge label={'D:\\ SSD'} used={400_000_000_000} total={512_000_000_000} />
 	</div>
 
 	<SectionLabel text="Services" />
@@ -42,7 +42,9 @@
 				status={$serviceHealth[svc.service]}
 				port={svc.port}
 				url={svc.url}
-				onrestart={svc.restartable ? () => restartService(svc.service as RestartableService) : undefined}
+				onrestart={svc.restartable
+					? () => restartService(svc.service as RestartableService)
+					: undefined}
 			/>
 		{/each}
 	</div>

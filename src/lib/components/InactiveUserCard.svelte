@@ -14,7 +14,9 @@
 
 	$effect(() => {
 		if (showToast) {
-			const t = setTimeout(() => { showToast = false; }, 2500);
+			const t = setTimeout(() => {
+				showToast = false;
+			}, 2500);
 			return () => clearTimeout(t);
 		}
 	});

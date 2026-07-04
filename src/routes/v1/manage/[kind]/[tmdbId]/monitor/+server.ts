@@ -10,7 +10,11 @@ export const POST: RequestHandler = async ({ params, request }) => {
 	const tmdbId = Number(params.tmdbId);
 	if (!Number.isInteger(tmdbId)) return jsonError('bad_id', 'tmdbId must be an integer', 400);
 	let body: { monitored?: boolean };
-	try { body = await request.json(); } catch { return jsonError('bad_body', 'invalid JSON', 400); }
+	try {
+		body = await request.json();
+	} catch {
+		return jsonError('bad_body', 'invalid JSON', 400);
+	}
 	if (typeof body.monitored !== 'boolean')
 		return jsonError('missing_monitored', 'monitored (boolean) is required', 400);
 	const res = await setMonitored(params.kind, tmdbId, body.monitored);
