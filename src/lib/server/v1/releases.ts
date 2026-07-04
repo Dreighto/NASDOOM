@@ -13,6 +13,7 @@
 // "indexers slow" must read differently from "no releases".
 
 import { callUpstream } from './upstream';
+import { get, numOrUndef as num, str } from './_util';
 
 export interface Release {
 	title: string;
@@ -35,14 +36,6 @@ export interface ReleasesResponse {
 	releases: Release[];
 	reason?: string;
 }
-
-const get = (o: unknown, k: string): unknown =>
-	o && typeof o === 'object' ? (o as Record<string, unknown>)[k] : undefined;
-const num = (v: unknown): number | undefined => {
-	const x = Number(v);
-	return Number.isFinite(x) ? x : undefined;
-};
-const str = (v: unknown): string | undefined => (v == null ? undefined : String(v));
 
 function parseQuality(title: string): string | undefined {
 	const t = title.toLowerCase();

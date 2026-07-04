@@ -10,6 +10,7 @@
 // SAB-only. Usenet-only — no torrents, no per-item speed cap (C1/C3).
 
 import { callUpstream } from './upstream';
+import { get, num, str } from './_util';
 import type { QueueItem, QueueStatus, ServiceId } from './types';
 
 export interface QueueGlobal {
@@ -33,10 +34,6 @@ export interface QueueResponse {
 }
 
 // ── helpers ──────────────────────────────────────────────────────────────
-const num = (v: unknown): number => {
-	const n = typeof v === 'number' ? v : parseFloat(String(v ?? ''));
-	return Number.isFinite(n) ? n : 0;
-};
 /** "1:03:21" / "00:03:21" / "21" → seconds */
 const hmsToSec = (v: unknown): number | null => {
 	const s = String(v ?? '').trim();
@@ -45,10 +42,6 @@ const hmsToSec = (v: unknown): number | null => {
 	if (parts.some((p) => Number.isNaN(p))) return null;
 	return parts.reduce((acc, p) => acc * 60 + p, 0);
 };
-const str = (v: unknown): string | undefined => (v == null ? undefined : String(v));
-const get = (o: unknown, k: string): unknown =>
-	o && typeof o === 'object' ? (o as Record<string, unknown>)[k] : undefined;
-
 function mapSabStatus(s: string): QueueStatus {
 	switch ((s || '').toLowerCase()) {
 		case 'downloading':

@@ -19,6 +19,7 @@
 import { callUpstream } from './upstream';
 import { correctQuery } from './titleIndex';
 import { normalize as fnorm, damerauLevenshtein, distanceThreshold } from './fuzzy';
+import { arrPoster, get, numOrUndef as num, str, tmdbPoster } from './_util';
 
 type TitleKind = 'movie' | 'tv';
 type Badge = 'in_library' | 'managed' | 'discover';
@@ -79,27 +80,9 @@ export interface OmniResponse {
 	didYouMean?: { title: string; tmdbId?: number; kind: 'movie' | 'tv' }; // → "Did you mean X?" chip
 }
 
-const TMDB_IMG = 'https://image.tmdb.org/t/p/w500';
-
-const get = (o: unknown, k: string): unknown =>
-	o && typeof o === 'object' ? (o as Record<string, unknown>)[k] : undefined;
-const num = (v: unknown): number | undefined => {
-	const x = Number(v);
-	return Number.isFinite(x) ? x : undefined;
-};
-const str = (v: unknown): string | undefined => (v == null ? undefined : String(v));
 const yearOf = (d: unknown): number | undefined => {
 	const s = str(d);
 	return s && s.length >= 4 ? num(s.slice(0, 4)) : undefined;
-};
-const tmdbPoster = (p: unknown): string | undefined => {
-	const s = str(p);
-	return s ? `${TMDB_IMG}${s}` : undefined;
-};
-const arrPoster = (images: unknown): string | undefined => {
-	if (!Array.isArray(images)) return undefined;
-	const poster = images.find((im) => str(get(im, 'coverType')) === 'poster');
-	return str(get(poster, 'remoteUrl'));
 };
 
 /** Honest per-title state for the discover/search badge — replaces the vague "Monitored". */

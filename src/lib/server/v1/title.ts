@@ -5,18 +5,12 @@
 // Powers the iOS TitleDetailView opened from any poster.
 
 import { callUpstream } from './upstream';
+import { get, numOrUndef as num, str } from './_util';
 
 const POSTER = 'https://image.tmdb.org/t/p/w500';
 const BACKDROP = 'https://image.tmdb.org/t/p/w780';
 const PROFILE = 'https://image.tmdb.org/t/p/w185';
 
-const get = (o: unknown, k: string): unknown =>
-	o && typeof o === 'object' ? (o as Record<string, unknown>)[k] : undefined;
-const num = (v: unknown): number | undefined => {
-	const x = Number(v);
-	return Number.isFinite(x) ? x : undefined;
-};
-const str = (v: unknown): string | undefined => (v == null ? undefined : String(v));
 const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 const yearOf = (d: unknown): number | undefined => {
 	const s = str(d);

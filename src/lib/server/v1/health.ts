@@ -5,6 +5,7 @@
 // service is reachable:false for its row, never a 500 for the whole call.
 
 import { callUpstream, ALL_SERVICES, isConfigured } from './upstream';
+import { get, strIfString as str } from './_util';
 import type { HealthResponse, ServiceHealth, ServiceId } from './types';
 
 interface Probe {
@@ -13,10 +14,6 @@ interface Probe {
 	/** pull a version/identity string out of a successful response, when present */
 	detail?: (r: unknown) => string | undefined;
 }
-
-const get = (o: unknown, k: string): unknown =>
-	o && typeof o === 'object' ? (o as Record<string, unknown>)[k] : undefined;
-const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
 
 const PROBES: Record<ServiceId, Probe> = {
 	plex: { path: '/identity', detail: (r) => str(get(get(r, 'MediaContainer'), 'version')) },

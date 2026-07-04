@@ -8,6 +8,7 @@
 import { callUpstream } from './upstream';
 import { getQueue } from './queue';
 import { section, sectionFrom } from './envelope';
+import { get, numOrUndef as n, str } from './_util';
 import type { Section } from './types';
 
 /** The detail target for tapping a card — a movie/show tmdb id (episodes/seasons resolve to their show). */
@@ -40,13 +41,6 @@ export interface HomeResponse {
 	sections: Section<unknown>[];
 }
 
-const get = (o: unknown, k: string): unknown =>
-	o && typeof o === 'object' ? (o as Record<string, unknown>)[k] : undefined;
-const str = (v: unknown): string | undefined => (v == null ? undefined : String(v));
-const n = (v: unknown): number | undefined => {
-	const x = Number(v);
-	return Number.isFinite(x) ? x : undefined;
-};
 const plexImg = (p: unknown): string | undefined => {
 	const s = str(p);
 	return s ? `/v1/img/plex${s}` : undefined;

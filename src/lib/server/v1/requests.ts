@@ -11,14 +11,7 @@
 import { callUpstream } from './upstream';
 import { sizeSummary } from './gate';
 import { gatedRequester, clearGated } from './gated-store';
-
-const TMDB_IMG = 'https://image.tmdb.org/t/p/w500';
-
-const arrPoster = (images: unknown): string | undefined => {
-	if (!Array.isArray(images)) return undefined;
-	const p = images.find((im) => str(get(im, 'coverType')) === 'poster');
-	return str(get(p, 'remoteUrl'));
-};
+import { arrPoster, get, numOrUndef as num, str, tmdbPoster } from './_util';
 
 const GATED_TAG = 'nd-gated';
 async function ndGatedTagId(service: 'sonarr' | 'radarr'): Promise<number | undefined> {
@@ -150,20 +143,9 @@ export async function releaseGated(
 	return { ok: true };
 }
 
-const get = (o: unknown, k: string): unknown =>
-	o && typeof o === 'object' ? (o as Record<string, unknown>)[k] : undefined;
-const num = (v: unknown): number | undefined => {
-	const x = Number(v);
-	return Number.isFinite(x) ? x : undefined;
-};
-const str = (v: unknown): string | undefined => (v == null ? undefined : String(v));
 const yearOf = (d: unknown): number | undefined => {
 	const s = str(d);
 	return s && s.length >= 4 ? num(s.slice(0, 4)) : undefined;
-};
-const tmdbPoster = (p: unknown): string | undefined => {
-	const s = str(p);
-	return s ? `${TMDB_IMG}${s}` : undefined;
 };
 
 type ReqState =

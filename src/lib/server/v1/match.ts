@@ -4,14 +4,8 @@
 // query), then apply the chosen one. Operates on a Plex library item by ratingKey.
 
 import { callUpstream } from './upstream';
+import { get, numOrUndef as num, str } from './_util';
 
-const get = (o: unknown, k: string): unknown =>
-	o && typeof o === 'object' ? (o as Record<string, unknown>)[k] : undefined;
-const num = (v: unknown): number | undefined => {
-	const x = Number(v);
-	return Number.isFinite(x) ? x : undefined;
-};
-const str = (v: unknown): string | undefined => (v == null ? undefined : String(v));
 const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 
 export interface MatchCandidate {

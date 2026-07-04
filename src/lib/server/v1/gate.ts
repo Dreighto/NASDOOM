@@ -6,11 +6,7 @@
 // shows are never gated — they add immediately.
 
 import { callUpstream } from './upstream';
-
-const get = (o: unknown, k: string): unknown =>
-	o && typeof o === 'object' ? (o as Record<string, unknown>)[k] : undefined;
-const num = (v: unknown): number | undefined =>
-	typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : undefined;
+import { get, numFromNumberOrString as num } from './_util';
 
 export interface SeriesSize {
 	seasons: number; // real seasons (specials/season 0 excluded)

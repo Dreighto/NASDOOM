@@ -6,15 +6,8 @@
 // + paged server-side so the 120Hz LazyVGrid lazy-loads instead of decoding the whole library at once.
 
 import { callUpstream } from './upstream';
+import { get, numOrUndef as num, str } from './_util';
 import type { ServiceId } from './types';
-
-const get = (o: unknown, k: string): unknown =>
-	o && typeof o === 'object' ? (o as Record<string, unknown>)[k] : undefined;
-const num = (v: unknown): number | undefined => {
-	const x = Number(v);
-	return Number.isFinite(x) ? x : undefined;
-};
-const str = (v: unknown): string | undefined => (v == null ? undefined : String(v));
 
 const arrPoster = (images: unknown): string | undefined => {
 	if (!Array.isArray(images)) return undefined;

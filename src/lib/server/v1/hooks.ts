@@ -4,15 +4,13 @@
 // notification surface. Self-gates until WEBHOOK_SECRET + APNs are configured.
 
 import { sendAlertToAll, apnsConfigured } from './apns';
+import { get, str } from './_util';
 
 const SECRET = process.env.WEBHOOK_SECRET ?? '';
 
 export const hooksConfigured = (): boolean => !!SECRET;
 export const verifyKey = (key: string | null): boolean => !!SECRET && key === SECRET;
 
-const get = (o: unknown, k: string): unknown =>
-	o && typeof o === 'object' ? (o as Record<string, unknown>)[k] : undefined;
-const str = (v: unknown): string | undefined => (v == null ? undefined : String(v));
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const pad = (n: unknown) => String(n ?? 0).padStart(2, '0');
 
@@ -218,7 +216,7 @@ export async function handleHook(
 	body: unknown
 ): Promise<{ ok: boolean; forwarded: boolean; reason?: string }> {
 	if (!apnsConfigured()) return { ok: true, forwarded: false, reason: 'apns_off' };
-	let ev: HubEvent | null = null;
+	let ev: HubEvent | null;
 	if (source === 'radarr' || source === 'sonarr' || source === 'prowlarr')
 		ev = arrEvent(source, body);
 	else if (source === 'jellyseerr') ev = jellyseerrEvent(body);

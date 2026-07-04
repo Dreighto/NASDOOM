@@ -8,14 +8,7 @@
 
 import { callUpstream } from './upstream';
 import { normalize, spaceCollapse, damerauLevenshtein, distanceThreshold } from './fuzzy';
-
-const get = (o: unknown, k: string): unknown =>
-	o && typeof o === 'object' ? (o as Record<string, unknown>)[k] : undefined;
-const num = (v: unknown): number | undefined => {
-	const x = Number(v);
-	return Number.isFinite(x) ? x : undefined;
-};
-const str = (v: unknown): string | undefined => (v == null ? undefined : String(v));
+import { get, numOrUndef as num, str } from './_util';
 
 export interface TitleEntry {
 	title: string; // canonical display title
