@@ -50,6 +50,20 @@ function stageMeta(stage: string): { label: string; phase: number } {
 	}
 }
 
+// Same FNV-1a-64 the app uses to name the cached poster (la-poster-<hash>.jpg). Sending the filename
+// on closed-app pushes lets the widget re-show the poster the app already cached (server can't cache
+// the image itself). Matches LiveActivityManager.cachePoster exactly.
+const U64 = (1n << 64n) - 1n;
+function posterFileName(url: string | undefined): string | undefined {
+	if (!url) return undefined;
+	let h = 1469598103934665603n;
+	for (const b of Buffer.from(url, 'utf8')) {
+		h = (h ^ BigInt(b)) & U64;
+		h = (h * 1099511628211n) & U64;
+	}
+	return `la-poster-${h.toString()}.jpg`;
+}
+
 function etaText(sec?: number | null): string | undefined {
 	if (!sec || sec <= 0) return undefined;
 	const h = Math.floor(sec / 3600);
@@ -79,7 +93,8 @@ function contentStateFor(primary: QueueItem, activeCount: number, done = false) 
 		etaEnd,
 		detailText: more > 0 ? `+${more} more` : undefined,
 		phaseIndex: meta.phase,
-		isDone: done
+		isDone: done,
+		posterFile: posterFileName(primary.poster) // widget re-shows the app-cached poster when closed
 	};
 }
 

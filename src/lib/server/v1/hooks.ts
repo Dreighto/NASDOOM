@@ -154,8 +154,19 @@ function jellyseerrEvent(b: unknown): HubEvent | null {
 				level: 'time-sensitive',
 				threadId: 'hub.requests'
 			};
-		case 'MEDIA_APPROVED':
 		case 'MEDIA_AUTO_APPROVED':
+			// a user requested something that auto-approved (e.g. a movie) — the operator still wants
+			// to know a request came in, so ping it (audible), just framed as informational.
+			return {
+				category: 'requests',
+				key: `req-auto:${subject}`,
+				title: 'New request',
+				body: `${subject}${by ? ` — ${by}` : ''} · auto-approved`,
+				priority: '10',
+				level: 'active',
+				threadId: 'hub.requests'
+			};
+		case 'MEDIA_APPROVED':
 			return {
 				category: 'requests',
 				key: `req-appr:${subject}`,
