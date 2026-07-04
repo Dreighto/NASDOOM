@@ -13,7 +13,7 @@
 <nav class="navbar">
 	<span class="wordmark">NASDOOM</span>
 	<div class="pips">
-		{#each services as service}
+		{#each services as service (service)}
 			<span class="pip" style="background: {statusColor[$serviceHealth[service]]}" title={service}
 			></span>
 		{/each}

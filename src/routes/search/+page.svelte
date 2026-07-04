@@ -1,7 +1,5 @@
 <script lang="ts">
-	import NavBar from '$lib/components/NavBar.svelte';
 	import PageHeader from '$lib/components/PageHeader.svelte';
-	import BottomNav from '$lib/components/BottomNav.svelte';
 	import SearchInput from '$lib/components/SearchInput.svelte';
 	import QualityProfileSelector from '$lib/components/QualityProfileSelector.svelte';
 	import MediaCard from '$lib/components/MediaCard.svelte';

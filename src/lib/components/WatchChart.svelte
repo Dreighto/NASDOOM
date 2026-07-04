@@ -23,7 +23,7 @@
 				height="100%"
 				aria-hidden="true"
 			>
-				{#each data as bar, i}
+				{#each data as bar, i (bar.date)}
 					{@const h = (bar.count / maxCount) * 100}
 					<rect
 						x={i * 10 + 1}
@@ -38,7 +38,7 @@
 		{/if}
 	</div>
 	<div class="labels-area">
-		{#each data as bar, i}
+		{#each data as bar, i (bar.date)}
 			{#if i % 5 === 0}
 				<span class="label" style="left: {n > 1 ? (i / (n - 1)) * 100 : 50}%">
 					{fmtDate(bar.date)}

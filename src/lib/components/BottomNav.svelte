@@ -42,7 +42,7 @@
 </script>
 
 <nav class="bottom-nav">
-	{#each tabs as tab}
+	{#each tabs as tab (tab.path)}
 		{@const active = isActive(tab.path, $page.url.pathname)}
 		<button
 			class="tab"

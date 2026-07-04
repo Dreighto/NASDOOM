@@ -45,7 +45,7 @@
 
 	<SectionLabel text="Services" />
 	<div class="pill-row">
-		{#each services as service}
+		{#each services as service (service)}
 			<ServicePill {service} status={$serviceHealth[service]} />
 		{/each}
 	</div>

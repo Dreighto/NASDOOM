@@ -1,5 +1,4 @@
 <script lang="ts">
-	type Status = 'Downloading' | 'Paused' | 'Completed' | 'Failed' | 'Queued';
 
 	interface Props {
 		status: string;

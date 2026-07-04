@@ -26,7 +26,7 @@
 	style="background: var(--tile); border: 1px solid var(--border); color: var(--text); font-family: Rajdhani, sans-serif; font-weight: 500; padding: 8px 12px; width: 100%; appearance: none;"
 >
 	<option value={null}>Select a profile...</option>
-	{#each profiles as p}
+	{#each profiles as p (p.id)}
 		<option value={p.id}>{p.name}</option>
 	{/each}
 </select>

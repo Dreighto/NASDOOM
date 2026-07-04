@@ -9,7 +9,7 @@
 		onrestart?: () => void;
 	}
 
-	let { service, status, port, url, onrestart }: Props = $props();
+	let { service, status, port, onrestart }: Props = $props();
 
 	let showToast = $state(false);
 

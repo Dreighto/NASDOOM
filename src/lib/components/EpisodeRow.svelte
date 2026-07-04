@@ -8,7 +8,7 @@
 		monitored: boolean;
 	}
 
-	let { season, episode, title, airDate, hasFile, monitored }: Props = $props();
+	let { season, episode, title, hasFile, monitored }: Props = $props();
 
 	const code = $derived(
 		`S${season.toString().padStart(2, '0')}E${episode.toString().padStart(2, '0')}`

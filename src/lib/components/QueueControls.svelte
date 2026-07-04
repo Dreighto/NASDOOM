@@ -28,7 +28,7 @@
 		</button>
 	</div>
 	<div class="pill-group">
-		{#each sources as src}
+		{#each sources as src (src.id)}
 			<button
 				class="pill"
 				class:active={activeSource === src.id}

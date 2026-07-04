@@ -10,7 +10,7 @@
 		onDelete?: () => void;
 	}
 
-	let { title, year, overview, posterUrl, monitored, type, onAdd, onDelete }: Props = $props();
+	let { title, year, overview, posterUrl, onAdd, onDelete }: Props = $props();
 </script>
 
 <div class="card">
