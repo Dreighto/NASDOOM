@@ -93,9 +93,17 @@ async function tick(): Promise<void> {
 	if (primary) {
 		lastTitle = primary.title;
 		if (updateTok) {
-			await sendLiveActivity(updateTok, 'update', contentStateFor(primary, active.length), {
-				staleSeconds: 90
-			});
+			const r = await sendLiveActivity(
+				updateTok,
+				'update',
+				contentStateFor(primary, active.length),
+				{
+					staleSeconds: 90
+				}
+			);
+			// only surface failures — a dead token means the activity ended without us noticing
+			if (r.status !== 200 && r.status !== 0)
+				console.log(`[la-poller] update → APNs ${r.status}${r.reason ? ' ' + r.reason : ''}`);
 		} else if (startTok && startedForId !== primary.id) {
 			// no running activity but the app is closed → push-START the Island.
 			startedForId = primary.id;

@@ -219,8 +219,10 @@ export async function sendLiveActivity(
 		aps['input-push-token'] = 1; // iOS mints an update token for the new activity
 		if (opts.alert) aps['alert'] = { title: opts.alert.title, body: opts.alert.body };
 	}
-	// progress ticks at priority 5 (don't count against the budget); start/end at 10
-	const priority = event === 'update' ? '5' : '10';
+	// Priority 10 for everything: priority-5 Live Activity updates are delivered "when battery-
+	// efficient" and get deferred for minutes, which reads as a frozen Island. With the frequent-
+	// updates entitlement the budget comfortably covers a ~20s progress cadence.
+	const priority = '10';
 	return post(
 		token,
 		{
