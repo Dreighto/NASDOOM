@@ -24,6 +24,9 @@ export interface QueueGlobal {
 export interface QueueResponse {
 	generatedAt: string;
 	items: QueueItem[];
+	/** recently imported → added to Plex (last ~45 min), so the full download→import→Plex arc stays
+	 *  visible instead of the item vanishing the instant the arr imports it. */
+	recent: QueueItem[];
 	global: QueueGlobal;
 	/** per-lane reachability so the UI can degrade honestly (C7) */
 	lanes: { id: ServiceId; ok: boolean }[];
@@ -207,6 +210,7 @@ async function arrLane(service: 'sonarr' | 'radarr'): Promise<{ items: QueueItem
 			source: importing ? 'arr-import' : 'sab',
 			title: String(get(rec, 'title') ?? ''),
 			poster: posterOf(rec, service === 'sonarr' ? 'series' : 'movie'),
+			tmdbId: num(get(get(rec, service === 'sonarr' ? 'series' : 'movie'), 'tmdbId')) || undefined,
 			status: st,
 			stage: arrStage(
 				String(get(rec, 'trackedDownloadState') ?? ''),
@@ -224,12 +228,66 @@ async function arrLane(service: 'sonarr' | 'radarr'): Promise<{ items: QueueItem
 	return { items, ok: true };
 }
 
+/** Recently imported items (last ~45 min) from arr history — the "added to Plex" completion so the
+ *  full download → import → Plex arc stays visible instead of vanishing at import. */
+async function recentImports(service: 'sonarr' | 'radarr'): Promise<QueueItem[]> {
+	const mediaKey = service === 'sonarr' ? 'series' : 'movie';
+	const include =
+		service === 'sonarr' ? 'includeSeries=true&includeEpisode=true' : 'includeMovie=true';
+	const r = await callUpstream(
+		service,
+		`/api/v3/history?page=1&pageSize=40&sortKey=date&sortDirection=descending&eventType=3&${include}`
+	);
+	if (!r.ok || !r.json) return [];
+	const records = Array.isArray(get(r.json, 'records'))
+		? (get(r.json, 'records') as unknown[])
+		: [];
+	const cutoff = Date.now() - 45 * 60_000;
+	const out: QueueItem[] = [];
+	const seen = new Set<string>();
+	for (const rec of records) {
+		const date = str(get(rec, 'date'));
+		if (!date) continue;
+		if (new Date(date).getTime() < cutoff) break; // date-desc → the rest are older too
+		const media = get(rec, mediaKey);
+		const title = str(get(media, 'title')) ?? 'Title';
+		// one card per movie / per series-season, newest import wins
+		let key: string;
+		let label = title;
+		if (service === 'sonarr') {
+			const season = num(get(get(rec, 'episode'), 'seasonNumber'));
+			key = `s:${get(media, 'id')}:${season}`;
+			label = `${title} · Season ${season}`;
+		} else {
+			key = `m:${get(media, 'id')}`;
+		}
+		if (seen.has(key)) continue;
+		seen.add(key);
+		out.push({
+			id: `recent:${service}:${key}`,
+			source: 'arr-import',
+			title: label,
+			status: 'completed',
+			stage: 'done',
+			progress: 1,
+			canSpeedCap: false,
+			poster: posterOf(rec, mediaKey),
+			inPlex: true,
+			completedAt: date,
+			tmdbId: num(get(media, 'tmdbId')) || undefined
+		});
+	}
+	return out;
+}
+
 // ── aggregate + merge ──────────────────────────────────────────────────────
 export async function getQueue(): Promise<QueueResponse> {
-	const [sab, sonarr, radarr] = await Promise.all([
+	const [sab, sonarr, radarr, recSon, recRad] = await Promise.all([
 		sabLane(),
 		arrLane('sonarr'),
-		arrLane('radarr')
+		arrLane('radarr'),
+		recentImports('sonarr'),
+		recentImports('radarr')
 	]);
 
 	// key by normalized downloadId; SAB first, then arr enriches/replaces
@@ -255,9 +313,18 @@ export async function getQueue(): Promise<QueueResponse> {
 	const downloading = items.filter((i) => i.status === 'downloading').length;
 	const totalBytesRemaining = items.reduce((a, i) => a + (i.bytesRemaining ?? 0), 0);
 
+	// recently added to Plex — drop anything still active (matched by tmdbId) so a just-imported item
+	// doesn't show as both "importing" and "added" during the brief overlap.
+	const activeTmdb = new Set(items.map((i) => i.tmdbId).filter((t): t is number => !!t));
+	const recent = [...recRad, ...recSon]
+		.filter((r) => !r.tmdbId || !activeTmdb.has(r.tmdbId))
+		.sort((a, b) => (b.completedAt ?? '').localeCompare(a.completedAt ?? ''))
+		.slice(0, 12);
+
 	return {
 		generatedAt: new Date().toISOString(),
 		items,
+		recent,
 		global: {
 			speedBytesPerSec: sab.global.speedBytesPerSec ?? 0,
 			paused: sab.global.paused ?? false,

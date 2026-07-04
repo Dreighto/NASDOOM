@@ -103,4 +103,9 @@ export interface QueueItem {
 	canSpeedCap: false;
 	/** poster art (from the arr's series/movie images) so the queue + Live Activity can show the title */
 	poster?: string;
+	/** completed items only: imported into the library + added to Plex (from arr history) */
+	inPlex?: boolean;
+	/** ISO time the import completed (drives the "Recently added" ordering) */
+	completedAt?: string;
+	tmdbId?: number;
 }
