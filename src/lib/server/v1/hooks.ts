@@ -4,7 +4,7 @@
 // notification surface. Self-gates until WEBHOOK_SECRET + APNs are configured.
 
 import { sendAlertToAll, apnsConfigured } from './apns';
-import { get, str } from './_util';
+import { get, numOrUndef as num, str } from './_util';
 
 const SECRET = process.env.WEBHOOK_SECRET ?? '';
 
@@ -70,11 +70,20 @@ function arrEvent(source: string, b: unknown): HubEvent | null {
 			const key = movie
 				? `import:movie:${str(get(movie, 'tmdbId')) ?? name}`
 				: `import:series:${str(get(series, 'tvdbId')) ?? name}:${season}`;
+			// surface WHY: fresh grab vs quality upgrade, plus the release's quality + score, so the
+			// operator can see whether a download was worth it.
+			const file = get(b, movie ? 'movieFile' : 'episodeFile');
+			const quality = str(get(get(file, 'quality'), 'quality')) ?? str(get(file, 'quality'));
+			const score = num(get(file, 'customFormatScore'));
+			const detail = [quality, score !== undefined ? `score ${score}` : undefined]
+				.filter(Boolean)
+				.join(' · ');
+			const who = movie ? name : `${name}${label}`;
 			return {
 				category: 'downloads',
 				key,
 				title: isUpgrade ? 'Upgraded' : 'Added to library',
-				body: movie ? name : `${name}${label}`,
+				body: detail ? `${who} · ${detail}` : who,
 				priority: '10',
 				level: 'active',
 				threadId: 'hub.downloads'

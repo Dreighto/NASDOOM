@@ -108,4 +108,7 @@ export interface QueueItem {
 	/** ISO time the import completed (drives the "Recently added" ordering) */
 	completedAt?: string;
 	tmdbId?: number;
+	/** release quality (e.g. "Bluray-1080p") + whether this was a quality upgrade vs a fresh grab */
+	quality?: string;
+	isUpgrade?: boolean;
 }

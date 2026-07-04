@@ -204,6 +204,7 @@ async function arrLane(service: 'sonarr' | 'radarr'): Promise<{ items: QueueItem
 			title: String(get(rec, 'title') ?? ''),
 			poster: posterOf(rec, service === 'sonarr' ? 'series' : 'movie'),
 			tmdbId: num(get(get(rec, service === 'sonarr' ? 'series' : 'movie'), 'tmdbId')) || undefined,
+			quality: str(get(get(get(rec, 'quality'), 'quality'), 'name')),
 			status: st,
 			stage: arrStage(
 				String(get(rec, 'trackedDownloadState') ?? ''),
@@ -267,7 +268,9 @@ async function recentImports(service: 'sonarr' | 'radarr'): Promise<QueueItem[]>
 			poster: posterOf(rec, mediaKey),
 			inPlex: true,
 			completedAt: date,
-			tmdbId: num(get(media, 'tmdbId')) || undefined
+			tmdbId: num(get(media, 'tmdbId')) || undefined,
+			quality: str(get(get(get(rec, 'quality'), 'quality'), 'name')),
+			isUpgrade: str(get(get(rec, 'data'), 'isUpgrade')) === 'True'
 		});
 	}
 	return out;
