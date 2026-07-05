@@ -276,15 +276,48 @@ async function recentImports(service: 'sonarr' | 'radarr'): Promise<QueueItem[]>
 	return out;
 }
 
+// ── recent-imports cache (stale-while-revalidate) ──────────────────────────
+// The "recently added to Plex" strip changes a few times/hour, but recentImports() is the single
+// most expensive upstream call in the frame (arr history hydrates full series+episode records —
+// ~350ms/200KB for Sonarr). Polling it on every 1.5s queue frame is wasteful, so we serve the last
+// result instantly and refresh in the background once it's older than the TTL. The live queue lanes
+// (SAB + arr queues) stay real-time; only this rarely-changing lane is cached.
+const RECENT_TTL_MS = 30_000;
+let recentCache: { son: QueueItem[]; rad: QueueItem[]; at: number } | null = null;
+let recentRefreshing = false;
+
+async function refreshRecent(): Promise<void> {
+	if (recentRefreshing) return; // a refresh is already in flight — don't stack arr history calls
+	recentRefreshing = true;
+	try {
+		const [son, rad] = await Promise.all([recentImports('sonarr'), recentImports('radarr')]);
+		recentCache = { son, rad, at: Date.now() };
+	} catch {
+		// keep the last good cache on a failed refresh
+	} finally {
+		recentRefreshing = false;
+	}
+}
+
+/** Cached recent-imports lists. Cold start awaits once so the first frame has the strip; afterwards
+ *  returns the cached lists instantly and kicks a background refresh when older than RECENT_TTL_MS. */
+async function getRecent(): Promise<{ son: QueueItem[]; rad: QueueItem[] }> {
+	if (!recentCache) await refreshRecent(); // cold start: populate once so the first frame has the strip
+	const c = recentCache;
+	if (!c) return { son: [], rad: [] }; // refresh failed on a cold start — empty strip this frame
+	if (Date.now() - c.at > RECENT_TTL_MS) void refreshRecent(); // stale → refresh in bg, serve now
+	return { son: c.son, rad: c.rad };
+}
+
 // ── aggregate + merge ──────────────────────────────────────────────────────
 export async function getQueue(): Promise<QueueResponse> {
-	const [sab, sonarr, radarr, recSon, recRad] = await Promise.all([
+	const [sab, sonarr, radarr, recentLists] = await Promise.all([
 		sabLane(),
 		arrLane('sonarr'),
 		arrLane('radarr'),
-		recentImports('sonarr'),
-		recentImports('radarr')
+		getRecent()
 	]);
+	const { son: recSon, rad: recRad } = recentLists;
 
 	// key by normalized downloadId; SAB first, then arr enriches/replaces
 	const byId = new Map<string, QueueItem>();
