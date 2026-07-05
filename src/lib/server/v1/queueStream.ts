@@ -14,42 +14,62 @@ let timer: ReturnType<typeof setInterval> | null = null;
 let last: QueueResponse | null = null;
 let inFlight = false; // guard so a slow getQueue() doesn't let ticks stack up
 
-const INTERVAL_MS = 1500;
+// Adaptive cadence: poll fast while anything is in the queue, back off when idle. An empty queue
+// changes rarely, so re-hitting the arrs every 1.5s just to confirm "still nothing" is waste. On a
+// transient error we retry fast so an active download never stalls behind the idle interval.
+const FAST_MS = 1500;
+const IDLE_MS = 6000;
+let stopped = true;
+
+function scheduleNext(delay: number): void {
+	if (stopped) return;
+	timer = setTimeout(() => void tick(), delay);
+}
 
 async function tick(): Promise<void> {
-	if (inFlight) return; // previous poll still running — skip this tick, don't pile on
+	if (inFlight) {
+		scheduleNext(FAST_MS); // a slow poll is still running — re-check soon, don't pile on
+		return;
+	}
 	inFlight = true;
-	let frame: QueueResponse;
+	let frame: QueueResponse | null = null;
 	try {
 		frame = await getQueue();
 	} catch {
-		return; // skip a bad poll; keep the stream alive
+		// skip a bad poll; keep the stream alive
 	} finally {
 		inFlight = false;
 	}
-	last = frame;
-	for (const s of [...subs]) {
-		try {
-			s(frame);
-		} catch {
-			subs.delete(s); // a dead client — drop it
+	if (frame) {
+		last = frame;
+		for (const s of [...subs]) {
+			try {
+				s(frame);
+			} catch {
+				subs.delete(s); // a dead client — drop it
+			}
 		}
 	}
+	// fast while any item is in the queue (or on error → retry soon); back off when idle
+	scheduleNext(!frame || frame.items.length > 0 ? FAST_MS : IDLE_MS);
 }
 
 /** Subscribe to live queue frames. Returns an unsubscribe fn. */
 export function subscribeQueue(fn: Subscriber): () => void {
 	subs.add(fn);
 	if (last) fn(last); // instant paint from the most recent frame
-	if (!timer) {
-		void tick(); // immediate first poll
-		timer = setInterval(() => void tick(), INTERVAL_MS);
+	if (stopped) {
+		stopped = false;
+		void tick(); // immediate first poll; each tick schedules the next itself (adaptive)
 	}
 	return () => {
 		subs.delete(fn);
-		if (subs.size === 0 && timer) {
-			clearInterval(timer);
-			timer = null;
+		if (subs.size === 0) {
+			stopped = true;
+			if (timer) {
+				clearTimeout(timer);
+				timer = null;
+			}
 			last = null;
 		}
 	};
