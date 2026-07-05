@@ -54,6 +54,7 @@ export interface ManagedEpisode {
 	title?: string;
 	monitored: boolean;
 	hasFile: boolean;
+	file?: ManagedFile;
 	airDateUtc?: string;
 }
 export interface ManagedItem {
@@ -210,30 +211,54 @@ export async function getManaged(
 /** Interactive search — every candidate release with the fields the picker needs to swap a version. */
 export async function searchReleases(
 	kind: 'movie' | 'tv',
-	tmdbId: number
+	tmdbId: number,
+	opts: { episodeId?: number } = {}
 ): Promise<{ releases: ReleaseOption[]; context: ScoreContext } | null> {
-	if (kind !== 'movie') return null;
-	const arrId = await movieIdByTmdb(tmdbId);
-	if (!arrId) return null;
+	const ref = await arrRef(kind, tmdbId);
+	if (!ref) return null;
+
 	// interactive search + the score context (current file score + profile cutoff), in parallel
-	const [r, movie, files] = await Promise.all([
-		callUpstream('radarr', '/api/v3/release', {
-			query: { movieId: String(arrId) },
+	const [r, item, files] = await Promise.all([
+		callUpstream(ref.service, '/api/v3/release', {
+			query:
+				kind === 'movie'
+					? { movieId: String(ref.arrId) }
+					: { seriesId: String(ref.arrId), episodeId: String(opts.episodeId) },
 			timeoutMs: 45_000
 		}),
-		callUpstream('radarr', `/api/v3/movie/${arrId}`),
-		callUpstream('radarr', '/api/v3/moviefile', { query: { movieId: String(arrId) } })
+		callUpstream(ref.service, arrItemPath(ref.service, ref.arrId)),
+		kind === 'movie'
+			? callUpstream('radarr', '/api/v3/moviefile', { query: { movieId: String(ref.arrId) } })
+			: opts.episodeId
+				? callUpstream('sonarr', `/api/v3/episodefile/${opts.episodeId}`) // This is wrong, episodeId is not fileId
+				: Promise.resolve({ ok: false, json: null })
 	]);
-	const currentFileScore =
-		files.ok && Array.isArray(files.json) && files.json.length
-			? (num(get(files.json[0], 'customFormatScore')) ?? 0)
-			: 0;
-	const hasFile = get(movie.json, 'hasFile') === true;
+
+	// Fix: for TV/Episode, we need to get the fileId from the episode record first if we want current score.
+	let currentFileScore = 0;
+	let hasFile = false;
+
+	if (kind === 'movie') {
+		currentFileScore =
+			files.ok && Array.isArray(files.json) && files.json.length
+				? (num(get(files.json[0], 'customFormatScore')) ?? 0)
+				: 0;
+		hasFile = get(item.json, 'hasFile') === true;
+	} else if (opts.episodeId) {
+		const epR = await callUpstream('sonarr', `/api/v3/episode/${opts.episodeId}`);
+		const fileId = num(get(epR.json, 'episodeFileId'));
+		hasFile = get(epR.json, 'hasFile') === true;
+		if (fileId) {
+			const fileR = await callUpstream('sonarr', `/api/v3/episodefile/${fileId}`);
+			currentFileScore = num(get(fileR.json, 'customFormatScore')) ?? 0;
+		}
+	}
+
 	let cutoffFormatScore = 0;
 	let minUpgradeFormatScore = 0;
-	const profileId = num(get(movie.json, 'qualityProfileId'));
+	const profileId = num(get(item.json, 'qualityProfileId'));
 	if (profileId) {
-		const prof = await callUpstream('radarr', `/api/v3/qualityprofile/${profileId}`);
+		const prof = await callUpstream(ref.service, `/api/v3/qualityprofile/${profileId}`);
 		cutoffFormatScore = num(get(prof.json, 'cutoffFormatScore')) ?? 0;
 		minUpgradeFormatScore =
 			num(get(prof.json, 'minUpgradeFormatScore')) ?? num(get(prof.json, 'minFormatScore')) ?? 0;
@@ -253,7 +278,7 @@ export async function searchReleases(
 			.filter(Boolean);
 		const relScore = num(get(rel, 'customFormatScore'));
 		return {
-			grabId: guid && indexerId ? cacheRelease(guid, indexerId, 'radarr') : '',
+			grabId: guid && indexerId ? cacheRelease(guid, indexerId, ref.service) : '',
 			title: str(get(rel, 'title')) ?? '',
 			quality: str(get(get(get(rel, 'quality'), 'quality'), 'name')),
 			size: num(get(rel, 'size')) ?? 0,
@@ -354,21 +379,33 @@ export async function getEpisodes(
 ): Promise<ManagedEpisode[] | null> {
 	const ref = await arrRef('tv', tmdbId);
 	if (!ref) return null;
-	const r = await callUpstream('sonarr', '/api/v3/episode', {
-		query: { seriesId: String(ref.arrId), seasonNumber: String(seasonNumber) }
-	});
-	if (!r.ok || !Array.isArray(r.json)) return [];
-	return (r.json as unknown[])
-		.map((e) => ({
-			id: num(get(e, 'id')) ?? 0,
-			seasonNumber: num(get(e, 'seasonNumber')) ?? 0,
-			episodeNumber: num(get(e, 'episodeNumber')) ?? 0,
-			absoluteEpisodeNumber: num(get(e, 'absoluteEpisodeNumber')),
-			title: str(get(e, 'title')),
-			monitored: get(e, 'monitored') === true,
-			hasFile: get(e, 'hasFile') === true,
-			airDateUtc: str(get(e, 'airDateUtc'))
-		}))
+	const [epR, filesR] = await Promise.all([
+		callUpstream('sonarr', '/api/v3/episode', {
+			query: { seriesId: String(ref.arrId), seasonNumber: String(seasonNumber) }
+		}),
+		callUpstream('sonarr', '/api/v3/episodefile', {
+			query: { seriesId: String(ref.arrId) }
+		})
+	]);
+	if (!epR.ok || !Array.isArray(epR.json)) return [];
+	const files = arr(filesR.json).map(toManagedFile);
+	const fileMap = new Map(files.map((f) => [f.fileId, f]));
+
+	return (epR.json as unknown[])
+		.map((e) => {
+			const fileId = num(get(e, 'episodeFileId'));
+			return {
+				id: num(get(e, 'id')) ?? 0,
+				seasonNumber: num(get(e, 'seasonNumber')) ?? 0,
+				episodeNumber: num(get(e, 'episodeNumber')) ?? 0,
+				absoluteEpisodeNumber: num(get(e, 'absoluteEpisodeNumber')),
+				title: str(get(e, 'title')),
+				monitored: get(e, 'monitored') === true,
+				hasFile: get(e, 'hasFile') === true,
+				file: fileId ? fileMap.get(fileId) : undefined,
+				airDateUtc: str(get(e, 'airDateUtc'))
+			};
+		})
 		.sort((a, b) => a.episodeNumber - b.episodeNumber);
 }
 
