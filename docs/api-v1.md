@@ -128,6 +128,9 @@ Body `{ kind, tmdbId?|tvdbId?, qualityProfileId?, rootFolderPath?, monitored?, s
   the approval card (recorded in `data/gated-requests.json`, cleared on approve/decline).
 - `409 already_managed` (with the existing `arrId`) if the title is already in the arr.
 - Missing id → 400. For a requested (friend) title, approve via REQUESTS instead.
+- `503 anime_check_unavailable` — the content-type (anime) check couldn't reach metadata even
+  after a retry; the add fails LOUD rather than guessing (a guess could misroute an anime into
+  /tv with the wrong profile). Safe to retry.
 
 ---
 

@@ -135,8 +135,10 @@ export async function getProfiles(
 		})
 		.filter((p) => p.id && p.name);
 
-	// content-type routing decides BOTH the default profile and the folder the user sees
-	const anime = await isAnimeTitle(kind, tmdbId);
+	// content-type routing decides BOTH the default profile and the folder the user sees.
+	// This is a read-only PREVIEW (profile picker) — degrade to the regular default on an
+	// unreachable anime check rather than failing the whole picker; the real add still fails loud.
+	const anime = await isAnimeTitle(kind, tmdbId).catch(() => false);
 	const regular = await arrDefaults(service);
 	const dest = anime ? await animeDestination(service) : regular;
 	const defaultId =
@@ -145,11 +147,21 @@ export async function getProfiles(
 	return { profiles, defaultId, folder };
 }
 
-/** Anime = Animation genre (16) + Japanese origin (lang `ja` or `JP`) — excludes Western cartoons. */
+/** Thrown when the anime check can't get metadata at all — the WRITE path must fail loud rather
+ * than proceed with a guessed content type. */
+class AnimeCheckUnavailable extends Error {}
+
+/** Anime = Animation genre (16) + Japanese origin (lang `ja` or `JP`) — excludes Western cartoons.
+ * Retries once on an upstream blip; if the metadata is STILL unreachable, throws instead of
+ * silently answering "not anime" — a silent wrong answer misroutes a real anime into /tv with the
+ * wrong profile and episode numbering, and nothing downstream catches it. A loud, retryable add
+ * failure is strictly better (if Jellyseerr is genuinely down, search is already broken anyway). */
 async function isAnimeTitle(kind: 'movie' | 'tv', tmdbId?: number): Promise<boolean> {
 	if (!tmdbId) return false;
-	const r = await callUpstream('jellyseerr', `/api/v1/${kind === 'tv' ? 'tv' : 'movie'}/${tmdbId}`);
-	if (!r.ok) return false;
+	const path = `/api/v1/${kind === 'tv' ? 'tv' : 'movie'}/${tmdbId}`;
+	let r = await callUpstream('jellyseerr', path);
+	if (!r.ok) r = await callUpstream('jellyseerr', path); // one retry covers a transient blip
+	if (!r.ok) throw new AnimeCheckUnavailable(`anime check unreachable for ${kind}/${tmdbId}`);
 	const genres = get(r.json, 'genres');
 	const isAnimation = Array.isArray(genres) && genres.some((g) => num(get(g, 'id')) === 16);
 	if (!isAnimation) return false;
@@ -220,7 +232,17 @@ export async function addTitle(opts: AddOpts): Promise<AddResult> {
 	// HARD INVARIANT: the folder ALWAYS follows content type — the app cannot supply rootFolderPath.
 	// So "One Piece Film Red in 4K" lands in /anime-movies (profile overridden to 4K, folder still
 	// anime). Only the PROFILE is user-overridable (opts.qualityProfileId).
-	const anime = await isAnimeTitle(opts.kind, opts.tmdbId);
+	let anime: boolean;
+	try {
+		anime = await isAnimeTitle(opts.kind, opts.tmdbId);
+	} catch (e) {
+		if (e instanceof AnimeCheckUnavailable) {
+			// Fail the WRITE loud and retryably — adding with a guessed content type would
+			// misroute an anime into /tv (wrong folder + profile + numbering), silently.
+			return { ok: false, error: 'anime_check_unavailable', status: 503 };
+		}
+		throw e;
+	}
 	const regular = await arrDefaults(service);
 	const dest = anime ? await animeDestination(service) : regular;
 	const rootFolderPath =
