@@ -12,6 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import http2 from 'node:http2';
 import crypto from 'node:crypto';
+import { recordNotification } from './notification-history';
 
 const KEY_ID = process.env.APNS_KEY_ID ?? '';
 const TEAM_ID = process.env.APNS_TEAM_ID ?? '';
@@ -186,6 +187,14 @@ export async function sendAlert(token: string, p: AlertPayload): Promise<SendRes
 
 export async function sendAlertToAll(p: AlertPayload): Promise<{ sent: number; failed: number }> {
 	if (!apnsConfigured()) return { sent: 0, failed: 0 };
+	// Record regardless of delivery outcome below — the in-app inbox represents "this happened",
+	// not "this device successfully received a push" (a stale/bad token shouldn't hide the event).
+	recordNotification({
+		threadId: p.threadId,
+		title: p.title,
+		message: p.body,
+		priority: p.priority === '10' ? 8 : 5
+	});
 	const tokens = Object.values(readStore().devices);
 	let sent = 0;
 	let failed = 0;

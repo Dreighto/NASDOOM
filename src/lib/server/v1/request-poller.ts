@@ -1,16 +1,79 @@
 // NASDOOM BFF — new-request notifier. Polls Jellyseerr for genuinely NEW requests and pings the
 // operator, so a friend requesting through the bot always surfaces — independent of Jellyseerr's
 // (flaky) webhook. Persists a last-seen request id so it never re-pings or storms on restart.
+//
+// ALSO polls the locally-gated Sonarr/Radarr queue (friend requests forced via the NAS helper
+// bot, held under the `nd-gated` tag — see requests.ts) — this is a SEPARATE approval path from
+// Jellyseerr's request queue with its own item identity (arr id, not Jellyseerr request id), and
+// until this was added it never pinged the operator at all. A friend requesting through the bot
+// would sit invisibly in "needs approval" with zero notification — confirmed live 2026-07-08,
+// operator's friend reported requests going unanswered because the operator was never pinged.
 
 import { callUpstream } from './upstream';
 import { sendAlertToAll, apnsConfigured } from './apns';
 import { get, numOrUndef as num, str } from './_util';
+import { listGatedSeries, listGatedMovies } from './requests';
 import fs from 'node:fs';
 import path from 'node:path';
 
 const STORE = process.env.REQUEST_POLLER_STATE ?? path.resolve('data', 'request-poller.json');
+const GATED_STORE =
+	process.env.GATED_POLLER_STATE ?? path.resolve('data', 'gated-request-poller.json');
 const POLL_MS = 120_000;
 const G = globalThis as unknown as { __ndReqPoller?: boolean };
+
+interface GatedPollerState {
+	initialized: boolean;
+	keys: string[];
+}
+
+function loadGatedState(): GatedPollerState {
+	try {
+		const parsed = JSON.parse(fs.readFileSync(GATED_STORE, 'utf8'));
+		return {
+			initialized: !!parsed.initialized,
+			keys: Array.isArray(parsed.keys) ? parsed.keys : []
+		};
+	} catch {
+		return { initialized: false, keys: [] };
+	}
+}
+function saveGatedState(state: GatedPollerState): void {
+	fs.mkdirSync(path.dirname(GATED_STORE), { recursive: true });
+	fs.writeFileSync(GATED_STORE, JSON.stringify(state), 'utf8');
+}
+
+async function tickGated(): Promise<void> {
+	if (!apnsConfigured()) return;
+	const [series, movies] = await Promise.all([
+		listGatedSeries().catch(() => []),
+		listGatedMovies().catch(() => [])
+	]);
+	const current = [...series, ...movies].filter((r) => r.gatedService && r.gatedArrId != null);
+	const currentKeys = current.map((r) => `${r.gatedService}:${r.gatedArrId}`);
+	const state = loadGatedState();
+
+	// first run: set the baseline (don't ping the existing backlog)
+	if (!state.initialized) {
+		saveGatedState({ initialized: true, keys: currentKeys });
+		return;
+	}
+
+	const seen = new Set(state.keys);
+	const fresh = current.filter((r) => !seen.has(`${r.gatedService}:${r.gatedArrId}`));
+	for (const item of fresh) {
+		await sendAlertToAll({
+			title: 'New request',
+			body: `${item.title} — ${item.requestedBy}`,
+			threadId: 'hub.requests',
+			priority: '10',
+			interruptionLevel: 'active'
+		}).catch((e) =>
+			console.error('[req-poller:gated] push failed', e instanceof Error ? e.message : e)
+		);
+	}
+	saveGatedState({ initialized: true, keys: currentKeys });
+}
 
 function lastSeen(): number {
 	try {
@@ -72,9 +135,14 @@ async function tick(): Promise<void> {
 export function startRequestPoller(): void {
 	if (G.__ndReqPoller) return;
 	G.__ndReqPoller = true;
-	void tick().catch(() => {}); // set the baseline immediately so a request in the first 2 min isn't missed
+	// set the baseline immediately so a request in the first 2 min isn't missed
+	void tick().catch(() => {});
+	void tickGated().catch(() => {});
 	setInterval(() => {
 		tick().catch((e) => console.error('[req-poller]', e instanceof Error ? e.message : e));
+		tickGated().catch((e) =>
+			console.error('[req-poller:gated]', e instanceof Error ? e.message : e)
+		);
 	}, POLL_MS).unref();
-	console.log('[req-poller] started');
+	console.log('[req-poller] started (jellyseerr + gated)');
 }

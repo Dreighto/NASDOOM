@@ -1,23 +1,24 @@
-// NASDOOM BFF — NOTIFICATIONS (Gotify).
+// NASDOOM BFF — NOTIFICATIONS (in-app inbox).
 //
-// Gotify is where the whole stack drops alerts (grabs, imports, errors, the NAS bot). This reads
-// the message history via a client token and normalizes it for the app's notification center.
-// Live updates come from Gotify's WebSocket (bridged separately); this is the history + backfill.
+// Backed by the local notification-history journal (notification-history.ts), NOT Gotify.
+// Gotify is currently unconfigured (GOTIFY_URL/GOTIFY_TOKEN empty), and even configured, nothing
+// in this BFF posts alerts INTO Gotify — every real alert goes straight to APNs via
+// sendAlertToAll(), which is also where the journal gets written. See notification-history.ts
+// for the full story (confirmed live 2026-07-08: pushes arriving on-device, this endpoint
+// returning an empty list under the old Gotify-only implementation).
 //
-// Read-state is tracked CLIENT-side (last-seen id), since Gotify has no per-client read flag.
+// Read-state is tracked CLIENT-side (last-seen id) — the journal has no per-client read flag,
+// matching the same convention the old Gotify-backed version used.
 
-import { callUpstream } from './upstream';
-import { get, numOrUndef as num, str } from './_util';
-
-const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+import { readNotificationHistory, deleteNotificationHistoryEntry } from './notification-history';
 
 export interface NotificationItem {
 	id: number;
 	appId: number;
-	app: string; // resolved application name
+	app: string; // resolved application/source name
 	title: string;
 	message: string;
-	priority: number; // Gotify 0-10 (higher = more urgent)
+	priority: number;
 	date: string; // ISO
 }
 
@@ -25,47 +26,23 @@ export interface NotificationsResponse {
 	items: NotificationItem[];
 }
 
-/** Map Gotify appId → name so the app can badge/group by source (Sonarr, Radarr, NAS bot, …). */
-async function appNames(): Promise<Map<number, string>> {
-	const r = await callUpstream('gotify', '/application', { timeoutMs: 5000 });
-	const map = new Map<number, string>();
-	if (r.ok) {
-		for (const a of arr(r.json)) {
-			const id = num(get(a, 'id'));
-			const name = str(get(a, 'name'));
-			if (id != null && name) map.set(id, name);
-		}
-	}
-	return map;
-}
-
 export async function getNotifications(limit = 50): Promise<NotificationsResponse> {
-	const [msgs, names] = await Promise.all([
-		callUpstream('gotify', '/message', { query: { limit: String(limit) }, timeoutMs: 6000 }),
-		appNames()
-	]);
-	if (!msgs.ok) return { items: [] };
-	const items = arr(get(msgs.json, 'messages'))
-		.map((m): NotificationItem | null => {
-			const id = num(get(m, 'id'));
-			if (id == null) return null;
-			const appId = num(get(m, 'appid')) ?? 0;
-			return {
-				id,
-				appId,
-				app: names.get(appId) ?? 'Notification',
-				title: str(get(m, 'title')) ?? '',
-				message: str(get(m, 'message')) ?? '',
-				priority: num(get(m, 'priority')) ?? 0,
-				date: str(get(m, 'date')) ?? ''
-			};
+	const items = readNotificationHistory(limit).map(
+		(e): NotificationItem => ({
+			id: e.id,
+			appId: 0,
+			app: e.app,
+			title: e.title,
+			message: e.message,
+			priority: e.priority,
+			date: e.date
 		})
-		.filter((m): m is NotificationItem => m !== null);
+	);
 	return { items };
 }
 
-/** Dismiss a single message. */
+/** Dismiss a single notification. */
 export async function deleteNotification(id: number): Promise<{ ok: boolean }> {
-	const r = await callUpstream('gotify', `/message/${id}`, { method: 'DELETE', timeoutMs: 5000 });
-	return { ok: r.ok };
+	deleteNotificationHistoryEntry(id);
+	return { ok: true };
 }
