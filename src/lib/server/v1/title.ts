@@ -102,6 +102,15 @@ async function fetchRelated(kind: 'movie' | 'tv', tmdbId: number): Promise<Relat
 	return [];
 }
 
+/** Why a managed title has no playable file — surfaced directly instead of a flat "missing" state.
+ *  'partial' is series-only (some but not all aired/monitored episodes have files). */
+export interface FileStatus {
+	state: 'present' | 'partial' | 'notYetReleased' | 'neverDownloaded' | 'deleted' | 'notManaged';
+	/** ISO date of the file-deleted event, only set when state === 'deleted' */
+	deletedAt?: string;
+	monitored?: boolean;
+}
+
 export interface TitleDetail {
 	key: string;
 	kind: 'movie' | 'tv';
@@ -126,6 +135,7 @@ export interface TitleDetail {
 	ratings?: TitleRatings;
 	similar: RelatedCard[];
 	presence: { inLibrary: boolean; managed: boolean };
+	fileStatus?: FileStatus;
 	plexRatingKey?: string;
 	plexUrl?: string; // iOS deep link that opens the specific item (not the Plex home)
 	plexWebUrl?: string; // app.plex.tv web fallback
@@ -178,21 +188,58 @@ export async function getTitle(kind: 'movie' | 'tv', tmdbId: number): Promise<Ti
 
 	// authoritative managed check against the arr (mediaInfo's externalServiceId is unreliable),
 	// run alongside the best-effort ratings + related-titles enrichment so the detail loads in one hop.
-	const managedCheck = async (): Promise<boolean> => {
+	// Also resolves WHY a managed-but-fileless title has nothing playable, instead of a flat "missing"
+	// state — the app was showing zero distinction between "not out yet", "never grabbed", and "we had
+	// this and it was deleted" (found via a real 9-movie bulk-deletion incident that went unnoticed for
+	// 5 months because nothing surfaced it).
+	const managedCheck = async (): Promise<{ managed: boolean; fileStatus?: FileStatus }> => {
 		if (kind === 'movie') {
 			const ex = await callUpstream('radarr', '/api/v3/movie', {
 				query: { tmdbId: String(tmdbId) }
 			});
-			return ex.ok && Array.isArray(ex.json) && ex.json.length > 0;
+			const rec = ex.ok && Array.isArray(ex.json) ? ex.json[0] : undefined;
+			if (!rec) return { managed: false };
+			const hasFile = Boolean(get(rec, 'hasFile'));
+			const monitored = Boolean(get(rec, 'monitored'));
+			if (hasFile) return { managed: true, fileStatus: { state: 'present', monitored } };
+			const status = str(get(rec, 'status'));
+			if (status !== 'released') {
+				return { managed: true, fileStatus: { state: 'notYetReleased', monitored } };
+			}
+			const movieId = num(get(rec, 'id'));
+			const hist = movieId
+				? await callUpstream('radarr', '/api/v3/history/movie', {
+						query: { movieId: String(movieId), eventType: '6' } // 6 = movieFileDeleted
+					})
+				: undefined;
+			const deletedAt = Array.isArray(hist?.json) ? str(get(hist.json[0], 'date')) : undefined;
+			return {
+				managed: true,
+				fileStatus: deletedAt
+					? { state: 'deleted', deletedAt, monitored }
+					: { state: 'neverDownloaded', monitored }
+			};
 		} else if (tvdb) {
 			const ex = await callUpstream('sonarr', '/api/v3/series', {
 				query: { tvdbId: String(tvdb) }
 			});
-			return ex.ok && Array.isArray(ex.json) && ex.json.length > 0;
+			const rec = ex.ok && Array.isArray(ex.json) ? ex.json[0] : undefined;
+			if (!rec) return { managed: false };
+			const monitored = Boolean(get(rec, 'monitored'));
+			const stats = get(rec, 'statistics');
+			const total = num(get(stats, 'episodeCount')) ?? 0; // aired + monitored episodes
+			const withFile = num(get(stats, 'episodeFileCount')) ?? 0;
+			// series-level only — no per-episode deleted-history digging (out of scope for v1)
+			let state: FileStatus['state'];
+			if (total === 0) state = 'notYetReleased';
+			else if (withFile === 0) state = 'neverDownloaded';
+			else if (withFile < total) state = 'partial';
+			else state = 'present';
+			return { managed: true, fileStatus: { state, monitored } };
 		}
-		return false;
+		return { managed: false };
 	};
-	const [managed, ratings, similar] = await Promise.all([
+	const [{ managed, fileStatus }, ratings, similar] = await Promise.all([
 		managedCheck(),
 		fetchRatings(kind, tmdbId),
 		fetchRelated(kind, tmdbId)
@@ -243,6 +290,7 @@ export async function getTitle(kind: 'movie' | 'tv', tmdbId: number): Promise<Ti
 		ratings,
 		similar,
 		presence: { inLibrary: mediaStatus === 4 || mediaStatus === 5, managed },
+		fileStatus,
 		plexRatingKey: str(get(mediaInfo, 'ratingKey')),
 		// native app deep link (opens Plex on the tailnet); web link kept only as a fallback
 		plexUrl: plexDeepLink,
