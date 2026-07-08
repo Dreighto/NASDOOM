@@ -45,6 +45,7 @@ export interface RelatedCard {
 	year?: number;
 	poster?: string;
 	inLibrary: boolean;
+	managed: boolean; // requested/monitored but not yet downloaded
 }
 
 function relatedFrom(r: unknown): RelatedCard | null {
@@ -59,7 +60,8 @@ function relatedFrom(r: unknown): RelatedCard | null {
 		title: str(get(r, 'title')) ?? str(get(r, 'name')) ?? `#${id}`,
 		year: yearOf(get(r, 'releaseDate')) ?? yearOf(get(r, 'firstAirDate')),
 		poster: img(POSTER, get(r, 'posterPath')),
-		inLibrary: status === 4 || status === 5
+		inLibrary: status === 4 || status === 5,
+		managed: status === 2 || status === 3
 	};
 }
 

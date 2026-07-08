@@ -263,7 +263,9 @@ to `POST /v1/omni/add`.
 
 ## DISCOVER (Home discover feed)
 
-### `GET /v1/discover` → `{ sections: [{ id, title, items: [{ kind, tmdbId, title, year?, poster?, inLibrary }] }] }`
+### `GET /v1/discover` → `{ sections: [{ id, title, items: [{ kind, tmdbId, title, year?, poster?, inLibrary, managed }] }] }`
+
+`managed` = requested/monitored but not yet downloaded (Jellyseerr status pending/processing); `inLibrary` = partially/fully available. Same orthogonal pair as OMNI's `presence`.
 
 Trending + Popular Movies + Popular TV from Jellyseerr (TMDB). Cards carry (kind, tmdbId) → open the
 same TitleDetail/add flow (quality-profile picker included).

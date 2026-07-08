@@ -30,15 +30,19 @@ const svcFor = (kind: 'movie' | 'tv'): ServiceId => (kind === 'tv' ? 'sonarr' : 
 export interface ManagedFile {
 	fileId: number;
 	quality?: string;
+	resolution?: string; // e.g. "1080p" — from quality.quality.resolution
 	score?: number; // this file's TRaSH custom-format score
 	languages: string[];
 	audioLanguages?: string;
 	audioCodec?: string;
 	audioChannels?: number;
+	videoCodec?: string;
+	container?: string;
 	subtitles?: string;
 	size: number;
 	sizeText: string;
 	relativePath?: string;
+	dateAdded?: string; // ISO — when the arr grabbed/imported this file
 }
 export interface ManagedSeason {
 	seasonNumber: number;
@@ -168,21 +172,34 @@ async function getManagedTv(tmdbId: number): Promise<ManagedItem | null> {
 	};
 }
 
+function containerFromPath(path?: string): string | undefined {
+	if (!path) return undefined;
+	const m = /\.([a-zA-Z0-9]+)$/.exec(path);
+	return m ? m[1].toUpperCase() : undefined;
+}
+
 function toManagedFile(f: unknown): ManagedFile {
 	const mi = get(f, 'mediaInfo');
 	const size = num(get(f, 'size')) ?? 0;
+	const relativePath = str(get(f, 'relativePath'));
+	const qualityObj = get(get(f, 'quality'), 'quality');
+	const resolutionPx = num(get(qualityObj, 'resolution'));
 	return {
 		fileId: num(get(f, 'id')) ?? 0,
-		quality: str(get(get(get(f, 'quality'), 'quality'), 'name')),
+		quality: str(get(qualityObj, 'name')),
+		resolution: resolutionPx ? `${resolutionPx}p` : str(get(mi, 'resolution')),
 		score: num(get(f, 'customFormatScore')),
 		languages: langNames(get(f, 'languages')),
 		audioLanguages: str(get(mi, 'audioLanguages')),
 		audioCodec: str(get(mi, 'audioCodec')),
 		audioChannels: num(get(mi, 'audioChannels')),
+		videoCodec: str(get(mi, 'videoCodec')),
+		container: containerFromPath(relativePath),
 		subtitles: str(get(mi, 'subtitles')),
 		size,
 		sizeText: sizeText(size),
-		relativePath: str(get(f, 'relativePath'))
+		relativePath,
+		dateAdded: str(get(f, 'dateAdded'))
 	};
 }
 

@@ -20,6 +20,7 @@ export interface DiscoverCard {
 	backdrop?: string;
 	overview?: string;
 	inLibrary: boolean;
+	managed: boolean; // requested/monitored but not yet downloaded — Jellyseerr status pending(2)/processing(3)
 }
 export interface DiscoverSection {
 	id: string;
@@ -49,7 +50,8 @@ function toCard(r: unknown): DiscoverCard | null {
 		poster: posterPath ? `${TMDB}${posterPath}` : undefined,
 		backdrop: backdropPath ? `${TMDB_BD}${backdropPath}` : undefined,
 		overview: str(get(r, 'overview')) || undefined,
-		inLibrary: status === 4 || status === 5 // partially/fully available
+		inLibrary: status === 4 || status === 5, // partially/fully available
+		managed: status === 2 || status === 3 // pending/processing — requested, not downloaded yet
 	};
 }
 
