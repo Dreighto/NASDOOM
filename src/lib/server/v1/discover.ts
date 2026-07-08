@@ -55,13 +55,83 @@ function toCard(r: unknown): DiscoverCard | null {
 	};
 }
 
+// Jellyseerr's own mediaInfo.status is a CACHE of its periodic library scan — it can lag well
+// behind reality (a file grabbed minutes ago reads as "not in library" until Jellyseerr's next
+// scan catches up). Radarr/Sonarr know the instant a file lands, so overlay their hasFile/managed
+// state on top of Jellyseerr's status rather than trusting Jellyseerr alone — same shape as OMNI's
+// reconciliation (omni.ts), applied here to Discover/Related, which previously had none at all.
+interface ArrPresence {
+	movieHasFile: Set<number>;
+	movieManaged: Set<number>;
+	tvHasFile: Set<number>;
+	tvManaged: Set<number>;
+}
+let arrPresenceCache: { data: ArrPresence; ts: number } | null = null;
+const ARR_PRESENCE_TTL = 2 * 60_000; // shorter than DISCOVER_TTL — this is the freshness gap being fixed
+
+async function getArrPresence(): Promise<ArrPresence> {
+	if (arrPresenceCache && Date.now() - arrPresenceCache.ts < ARR_PRESENCE_TTL)
+		return arrPresenceCache.data;
+	const [movies, series] = await Promise.all([
+		callUpstream('radarr', '/api/v3/movie'),
+		callUpstream('sonarr', '/api/v3/series')
+	]);
+	const data: ArrPresence = {
+		movieHasFile: new Set(),
+		movieManaged: new Set(),
+		tvHasFile: new Set(),
+		tvManaged: new Set()
+	};
+	if (movies.ok && Array.isArray(movies.json)) {
+		for (const m of movies.json as unknown[]) {
+			const tmdb = num(get(m, 'tmdbId'));
+			if (!tmdb) continue;
+			data.movieManaged.add(tmdb);
+			if (get(m, 'hasFile') === true) data.movieHasFile.add(tmdb);
+		}
+	}
+	if (series.ok && Array.isArray(series.json)) {
+		for (const s of series.json as unknown[]) {
+			const tmdb = num(get(s, 'tmdbId'));
+			if (!tmdb) continue;
+			data.tvManaged.add(tmdb);
+			const fileCount = num(get(get(s, 'statistics'), 'episodeFileCount')) ?? 0;
+			if (fileCount > 0) data.tvHasFile.add(tmdb);
+		}
+	}
+	arrPresenceCache = { data, ts: Date.now() };
+	return data;
+}
+
+interface PresenceCard {
+	kind: 'movie' | 'tv';
+	tmdbId: number;
+	inLibrary: boolean;
+	managed: boolean;
+}
+
+async function overlayArrPresence<T extends PresenceCard>(cards: T[]): Promise<T[]> {
+	if (!cards.length) return cards;
+	const presence = await getArrPresence();
+	for (const c of cards) {
+		const hasFile =
+			c.kind === 'movie' ? presence.movieHasFile.has(c.tmdbId) : presence.tvHasFile.has(c.tmdbId);
+		const managedInArr =
+			c.kind === 'movie' ? presence.movieManaged.has(c.tmdbId) : presence.tvManaged.has(c.tmdbId);
+		if (hasFile) c.inLibrary = true;
+		if (managedInArr) c.managed = c.managed || !c.inLibrary;
+	}
+	return cards;
+}
+
 async function fetchDiscover(path: string): Promise<DiscoverCard[]> {
 	const r = await callUpstream('jellyseerr', path, { timeoutMs: 6000 });
 	if (!r.ok) return [];
-	return arr(get(r.json, 'results'))
+	const cards = arr(get(r.json, 'results'))
 		.map(toCard)
 		.filter((c): c is DiscoverCard => c !== null)
 		.slice(0, 20);
+	return overlayArrPresence(cards);
 }
 
 // config-driven rails — add a row here, no per-section backend code.
@@ -142,9 +212,11 @@ export async function browse(
 		timeoutMs: 6000
 	});
 	if (!r.ok) return { items: [], page, totalPages: 0 };
-	const items = arr(get(r.json, 'results'))
-		.map(toCard)
-		.filter((c): c is DiscoverCard => c !== null);
+	const items = await overlayArrPresence(
+		arr(get(r.json, 'results'))
+			.map(toCard)
+			.filter((c): c is DiscoverCard => c !== null)
+	);
 	return {
 		items,
 		page: num(get(r.json, 'page')) ?? page,
@@ -159,12 +231,18 @@ export async function getTrending(page = 1): Promise<BrowsePage> {
 		timeoutMs: 6000
 	});
 	if (!r.ok) return { items: [], page: p, totalPages: 0 };
-	const items = arr(get(r.json, 'results'))
-		.map(toCard)
-		.filter((c): c is DiscoverCard => c !== null);
+	const items = await overlayArrPresence(
+		arr(get(r.json, 'results'))
+			.map(toCard)
+			.filter((c): c is DiscoverCard => c !== null)
+	);
 	return {
 		items,
 		page: num(get(r.json, 'page')) ?? p,
 		totalPages: num(get(r.json, 'totalPages')) ?? 1
 	};
 }
+
+/** Real Radarr/Sonarr presence overlay — exported so title.ts's related-titles rail (same
+ * Jellyseerr-status-only staleness) can share the one cached lookup instead of duplicating it. */
+export { overlayArrPresence };

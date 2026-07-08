@@ -6,6 +6,7 @@
 
 import { callUpstream } from './upstream';
 import { get, numOrUndef as num, str } from './_util';
+import { overlayArrPresence } from './discover';
 
 const POSTER = 'https://image.tmdb.org/t/p/w500';
 const BACKDROP = 'https://image.tmdb.org/t/p/w780';
@@ -99,7 +100,7 @@ async function fetchRelated(kind: 'movie' | 'tv', tmdbId: number): Promise<Relat
 			.map(relatedFrom)
 			.filter((c): c is RelatedCard => c !== null)
 			.slice(0, 18);
-		if (cards.length) return cards;
+		if (cards.length) return overlayArrPresence(cards);
 	}
 	return [];
 }
