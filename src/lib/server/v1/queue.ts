@@ -97,20 +97,39 @@ function sabStage(s: string): string {
 	}
 }
 
-/** Canonical granular stage from the arr's trackedDownloadState (+ the record status as a backstop). */
-function arrStage(state: string, status: string): string {
+/** Canonical granular stage from the arr's trackedDownloadState (+ the record status as a backstop).
+ *  `trackedDownloadStatus` ('ok' | 'warning' | 'error') is the arr's own signal that an import is
+ *  BLOCKED, not just queued — e.g. a rejected quality upgrade, a naming mismatch, a manual-import-required
+ *  case. Without reading it, a permanently-stuck import looks identical to "about to import any second,"
+ *  which is exactly the "stuck at 100% with no explanation" complaint this fixes. */
+function arrStage(state: string, status: string, trackedStatus: string): string {
 	const s = (state || '').toLowerCase();
 	const q = (status || '').toLowerCase();
-	// importBlocked = download done but import needs attention → surface it, don't hang on 'downloading'.
-	if (s === 'importpending' || s === 'importblocked') return 'importpending';
+	const ts = (trackedStatus || '').toLowerCase();
+	if (s === 'importpending' || s === 'importblocked') {
+		return ts === 'ok' || !ts ? 'importpending' : 'importblocked';
+	}
 	if (s.includes('import')) return s === 'imported' ? 'done' : 'importing';
 	if (s.includes('fail') || q === 'failed') return 'failed';
 	// The download is FINISHED (arr status=completed) but trackedDownloadState hasn't flipped to
 	// importPending yet — advance to the import phase instead of regressing to 'downloading' and hanging.
-	if (q === 'completed') return 'importpending';
+	if (q === 'completed') return ts === 'ok' || !ts ? 'importpending' : 'importblocked';
 	if (s === 'downloading' || q === 'downloading') return 'downloading';
 	if (q === 'paused') return 'paused';
 	return 'queued';
+}
+
+/** Human-readable reason an import is blocked, pulled from the arr's statusMessages (preferred —
+ *  specific, e.g. "Not a Custom Format upgrade…") falling back to errorMessage. Undefined when
+ *  there's nothing to show (trackedDownloadStatus === 'ok'). */
+function blockReasonOf(rec: unknown): string | undefined {
+	const msgs = get(rec, 'statusMessages');
+	if (Array.isArray(msgs) && msgs.length > 0) {
+		const inner = get(msgs[0], 'messages');
+		if (Array.isArray(inner) && inner.length > 0) return str(inner[0]);
+	}
+	const err = str(get(rec, 'errorMessage'));
+	return err && err.length > 0 ? err : undefined;
 }
 
 function mapArr(state: string, status: string): { st: QueueStatus; importing: boolean } {
@@ -197,6 +216,12 @@ async function arrLane(service: 'sonarr' | 'radarr'): Promise<{ items: QueueItem
 			String(get(rec, 'status') ?? '')
 		);
 		const did = String(get(rec, 'downloadId') ?? '').toLowerCase();
+		const trackedStatus = String(get(rec, 'trackedDownloadStatus') ?? '');
+		const stage = arrStage(
+			String(get(rec, 'trackedDownloadState') ?? ''),
+			String(get(rec, 'status') ?? ''),
+			trackedStatus
+		);
 		return {
 			id: `${service}:${get(rec, 'id')}`,
 			downloadId: did || undefined,
@@ -206,10 +231,8 @@ async function arrLane(service: 'sonarr' | 'radarr'): Promise<{ items: QueueItem
 			tmdbId: num(get(get(rec, service === 'sonarr' ? 'series' : 'movie'), 'tmdbId')) || undefined,
 			quality: str(get(get(get(rec, 'quality'), 'quality'), 'name')),
 			status: st,
-			stage: arrStage(
-				String(get(rec, 'trackedDownloadState') ?? ''),
-				String(get(rec, 'status') ?? '')
-			),
+			stage,
+			blockReason: stage === 'importblocked' ? blockReasonOf(rec) : undefined,
 			progress:
 				size > 0 ? Math.max(0, Math.min(1, (size - sizeleft) / size)) : st === 'completed' ? 1 : 0,
 			sizeBytes: size,

@@ -89,9 +89,13 @@ export interface QueueItem {
 	title: string;
 	status: QueueStatus;
 	/** granular pipeline stage for transparency (drives the live timeline): 'downloading' |
-	 *  'verifying' | 'repairing' | 'extracting' | 'moving' | 'importpending' | 'importing' |
-	 *  'queued' | 'paused' | 'done' | 'failed'. `status` stays coarse for back-compat. */
+	 *  'verifying' | 'repairing' | 'extracting' | 'moving' | 'importpending' | 'importblocked' |
+	 *  'importing' | 'queued' | 'paused' | 'done' | 'failed'. `status` stays coarse for back-compat. */
 	stage?: string;
+	/** set only when stage === 'importblocked' — the arr's own explanation (from statusMessages /
+	 *  errorMessage) for why it won't import, e.g. "Not a Custom Format upgrade for existing movie
+	 *  file(s)." Surfaced directly in the UI instead of leaving the item looking like a stuck download. */
+	blockReason?: string;
 	/** 0..1 */
 	progress: number;
 	sizeBytes?: number;
