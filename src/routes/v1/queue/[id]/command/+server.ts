@@ -1,6 +1,8 @@
 // POST /v1/queue/{id}/command — per-item transport.
-// Body: { action: 'pause'|'resume'|'cancel'|'priority', value?: number }
+// Body: { action: 'pause'|'resume'|'cancel'|'priority'|'forceImport', value?: number }
 // {id} is the QueueItem.id — a SAB nzo_id, or "sonarr:123"/"radarr:456" for an import-lane item.
+// forceImport is import-lane only — bypasses the arr's own rejection (e.g. a quality-upgrade
+// rejection) at the operator's explicit request.
 
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';

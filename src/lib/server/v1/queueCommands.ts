@@ -18,6 +18,65 @@ export interface CmdResult {
 	error?: string;
 }
 
+/**
+ * Force an import the arr has blocked (rejected custom-format upgrade, naming mismatch, etc).
+ * This is the operator's explicit override — they picked this release deliberately (via the
+ * app's own release search), so a rejection from the arr's automatic quality-decision engine
+ * should not be the last word. Mirrors what the arr's own web UI does when you click "Import"
+ * on a manual-import candidate despite its rejections: it bypasses ALL of them, not just the
+ * one shown in the queue, so a genuinely wrong/corrupt file could still get force-imported —
+ * that's the tradeoff of an explicit override, not a bug.
+ *
+ * Verified end-to-end against a live Radarr instance (movie import) before shipping. The Sonarr
+ * (series/episode) shape mirrors Radarr's per the shared Servarr API design but has NOT been
+ * exercised against a real stuck Sonarr item — if it 400s, the error is surfaced rather than
+ * silently swallowed, so a real failure is at least visible/debuggable.
+ */
+async function forceImport(service: 'sonarr' | 'radarr', downloadId: string): Promise<CmdResult> {
+	const candidates = await callUpstream(service, '/api/v3/manualimport', { query: { downloadId } });
+	if (!candidates.ok || !Array.isArray(candidates.json) || candidates.json.length === 0) {
+		return { ok: false, action: 'forceImport', target: downloadId, error: 'no_import_candidates' };
+	}
+
+	const files = (candidates.json as unknown[]).map((c) => {
+		const base = {
+			id: g(c, 'id'),
+			path: g(c, 'path'),
+			quality: g(c, 'quality'),
+			languages: g(c, 'languages'),
+			releaseGroup: g(c, 'releaseGroup'),
+			indexerFlags: g(c, 'indexerFlags') ?? 0,
+			downloadId
+		};
+		if (service === 'radarr') {
+			return { ...base, movieId: g(g(c, 'movie'), 'id') };
+		}
+		const episodes = g(c, 'episodes');
+		const episodeIds = Array.isArray(episodes)
+			? episodes.map((e) => g(e, 'id')).filter((id) => typeof id === 'number')
+			: [];
+		return { ...base, seriesId: g(g(c, 'series'), 'id'), episodeIds };
+	});
+
+	const missingKey = files.some((f) =>
+		service === 'radarr' ? !g(f, 'movieId') : !g(f, 'seriesId')
+	);
+	if (missingKey) {
+		return {
+			ok: false,
+			action: 'forceImport',
+			target: downloadId,
+			error: 'candidate_missing_media_id'
+		};
+	}
+
+	const r = await callUpstream(service, '/api/v3/command', {
+		method: 'POST',
+		body: { name: 'ManualImport', files, importMode: 'auto' }
+	});
+	return { ok: r.ok, action: 'forceImport', target: downloadId, error: r.ok ? undefined : r.error };
+}
+
 async function sabCall(query: Record<string, string>): Promise<boolean> {
 	const r = await callUpstream('sabnzbd', '/api', { query: { ...query, output: 'json' } });
 	if (!r.ok) return false;
@@ -58,13 +117,27 @@ export async function globalCommand(
 const ARR: Record<string, ServiceId> = { sonarr: 'sonarr', radarr: 'radarr' };
 
 export async function itemCommand(id: string, action: string, value?: number): Promise<CmdResult> {
-	// arr-import item id looks like "sonarr:123" — cancel only (C3). The record id is
-	// concatenated into a path and callUpstream's `new URL` normalizes `..`, so a crafted id
+	// arr-import item id looks like "sonarr:123" — cancel or forceImport only (C3). The record id
+	// is concatenated into a path and callUpstream's `new URL` normalizes `..`, so a crafted id
 	// (sonarr:1%2F..%2Fblocklist) could escape to another arr endpoint — require digits only.
 	if (id.includes(':')) {
 		const [svc, rec] = id.split(':');
 		const service = ARR[svc];
 		if (!service || !/^\d+$/.test(rec)) return { ok: false, action, target: id, error: 'bad_id' };
+		if (service !== 'sonarr' && service !== 'radarr')
+			return { ok: false, action, target: id, error: 'unsupported_on_import_lane' };
+
+		if (action === 'forceImport') {
+			// need the record's downloadId to query manual-import candidates for it specifically
+			const q = await callUpstream(service, '/api/v3/queue', { query: { pageSize: '200' } });
+			const records = Array.isArray(q.json && (q.json as Record<string, unknown>).records)
+				? ((q.json as Record<string, unknown>).records as unknown[])
+				: [];
+			const record = records.find((r) => String((r as Record<string, unknown>).id) === rec);
+			const downloadId = record ? String((record as Record<string, unknown>).downloadId ?? '') : '';
+			if (!downloadId) return { ok: false, action, target: id, error: 'record_not_found' };
+			return forceImport(service, downloadId);
+		}
 		if (action !== 'cancel')
 			return { ok: false, action, target: id, error: 'unsupported_on_import_lane' };
 		const r = await callUpstream(service, `/api/v3/queue/${rec}`, {
