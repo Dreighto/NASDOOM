@@ -1,20 +1,16 @@
-import { restartSonarr } from './sonarr.js';
-import { restartRadarr } from './radarr.js';
-import { restartSabnzbd } from './sabnzbd.js';
-import { restartTautulli } from './tautulli.js';
-import { restartProwlarr } from './prowlarr.js';
-
 export type RestartableService = 'sonarr' | 'radarr' | 'sabnzbd' | 'tautulli' | 'prowlarr';
 
-const RESTARTERS: Record<RestartableService, () => Promise<void>> = {
-	sonarr: restartSonarr,
-	radarr: restartRadarr,
-	sabnzbd: restartSabnzbd,
-	tautulli: restartTautulli,
-	prowlarr: restartProwlarr
-};
+// Calls the real POST /v1/control/restart/{service} route, not the per-service restartX()
+// helpers below it in this repo's history — those go through the browser-facing read-only
+// /api/[service]/[...path] passthrough proxy, which always 405s on a write (the proxy is
+// deliberately GET-only per its own routing comment). This is the same intentional /v1
+// endpoint the native iOS app uses.
+export async function restartService(service: RestartableService): Promise<void> {
+	const res = await fetch(`/v1/control/restart/${service}`, { method: 'POST' });
+	if (!res.ok) {
+		const body = await res.json().catch(() => ({}));
+		throw new Error(body?.error ?? `restart ${service} → ${res.status}`);
+	}
+}
 
 // Plex and Jellyseerr don't expose a restart API — omitted by design.
-export function restartService(service: RestartableService): Promise<void> {
-	return RESTARTERS[service]();
-}

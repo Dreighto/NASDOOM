@@ -6,14 +6,8 @@
 // + paged server-side so the 120Hz LazyVGrid lazy-loads instead of decoding the whole library at once.
 
 import { callUpstream } from './upstream';
-import { get, numOrUndef as num, str } from './_util';
+import { arrPoster, get, numOrUndef as num, str } from './_util';
 import type { ServiceId } from './types';
-
-const arrPoster = (images: unknown): string | undefined => {
-	if (!Array.isArray(images)) return undefined;
-	const poster = images.find((im) => str(get(im, 'coverType')) === 'poster');
-	return str(get(poster, 'remoteUrl')) ?? str(get(poster, 'url'));
-};
 
 export type LibraryKind = 'movie' | 'tv' | 'anime';
 export type LibrarySort = 'title' | 'added' | 'size' | 'monitored';

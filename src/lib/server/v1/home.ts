@@ -263,11 +263,11 @@ export async function getHome(): Promise<HomeResponse> {
 				const kind = str(get(x, 'type')) === 'tv' ? 'tv' : 'movie';
 				const tmdbId = n(get(get(x, 'media'), 'tmdbId'));
 				return {
-					id: get(x, 'id'),
+					id: n(get(x, 'id')),
 					type: str(get(x, 'type')),
 					tmdbId,
 					title: tmdbId ? reqTitles.get(`${kind}:${tmdbId}`) : undefined,
-					status: get(x, 'status'),
+					status: n(get(x, 'status')),
 					requestedBy: str(get(get(x, 'requestedBy'), 'displayName'))
 				};
 			})

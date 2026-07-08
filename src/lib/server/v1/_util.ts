@@ -36,9 +36,10 @@ export const tmdbPoster = (p: unknown): string | undefined => {
 	return s ? `${TMDB_IMG}${s}` : undefined;
 };
 
-/** Return the remoteUrl for the first arr image whose coverType is poster. */
+/** Return the poster URL for the first arr image whose coverType is poster, preferring the
+ *  CDN-hosted remoteUrl and falling back to the arr-local url when remoteUrl is absent. */
 export const arrPoster = (images: unknown): string | undefined => {
 	if (!Array.isArray(images)) return undefined;
 	const poster = images.find((im) => str(get(im, 'coverType')) === 'poster');
-	return str(get(poster, 'remoteUrl'));
+	return str(get(poster, 'remoteUrl')) ?? str(get(poster, 'url'));
 };
