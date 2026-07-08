@@ -51,7 +51,13 @@ function shapeHistoryItem(h: unknown) {
 		platform: str(get(h, 'platform')),
 		player: str(get(h, 'player')),
 		quality: undefined as string | undefined, // Tautulli history has no direct quality field
-		transcodeDecision: str(get(h, 'transcode_decision'))
+		transcodeDecision: str(get(h, 'transcode_decision')),
+		// Session length in seconds and percent-of-runtime watched — the actual per-item metrics
+		// the recent-activity bar chart needs. Both exist on the raw Tautulli get_history row but
+		// were never read here, so every bar rendered at a hardcoded constant width (LOS/NAS
+		// analytics bug, fixed alongside the iOS bar-width calculation).
+		durationSeconds: numOrUndef(get(h, 'duration')),
+		percentComplete: numOrUndef(get(h, 'percent_complete'))
 	};
 }
 
