@@ -1,9 +1,8 @@
 // Server boot hooks. Starts the long-lived background workers once when the server module graph
 // loads (adapter-node, single process). Both self-gate and are idempotent.
-import { startLiveActivityPoller } from '$lib/server/v1/live-activity-poller';
 import { startGotifyBridge } from '$lib/server/v1/gotify-bridge';
-import { startRequestPoller } from '$lib/server/v1/request-poller';
 
-startLiveActivityPoller(); // pushes Dynamic Island updates/end when the app is closed
+// MIGRATED TO VAPOR (2026-07-10): the Live Activity + request pollers now run in nasdoom-vapor
+// (gated behind VAPOR_POLLERS=true), so their imports/starts are removed here to avoid double-
+// notifying. Only the (dormant) Gotify bridge remains on SvelteKit.
 startGotifyBridge(); // forwards Gotify alerts to APNs (dormant until Gotify is configured)
-startRequestPoller(); // pings the operator on new Jellyseerr requests (reliable, webhook-independent)
